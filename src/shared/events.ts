@@ -1,0 +1,163 @@
+import type * as acp from '@agentclientprotocol/sdk'
+import type { Agent, Reference } from './schemas.js'
+
+export interface Chat {
+  id: string
+  agent: string
+  cwd: string
+  sid: string
+  title: string | null
+  updated: number
+  meta: string
+}
+export interface Binding extends Chat {
+  session: string
+  previous: string | null
+}
+export type Input = { text: string; refs?: Reference[] }
+export type Part = acp.ContentBlock & {
+  name?: string
+  start?: number
+  end?: number
+  uri?: string | null
+}
+export type TerminalEvent = acp.TerminalOutputResponse & {
+  sessionUpdate: 'terminal'
+  terminalId: string
+}
+export type Event =
+  | acp.SessionUpdate
+  | TerminalEvent
+  | { sessionUpdate: 'notice'; message: string }
+  | {
+      sessionUpdate: 'user'
+      text: string
+      prompt_parts: Part[]
+      gateway?: boolean
+      requestId?: string
+    }
+  | { sessionUpdate: 'stop'; stopReason: acp.StopReason | 'error' }
+  | { sessionUpdate: 'cancelling' }
+export type StoredEvent = Event & { seq: number }
+export type Publish = (event: Event, seq: number) => void
+export type Answer = {
+  answer: string
+  conversationId: string
+  requestId: string
+  stopReason: acp.StopReason
+}
+export type Config = {
+  revision: string
+  configOptions?: acp.SessionConfigOption[] | null
+  modes?: acp.SessionModeState | null
+}
+export type ActiveConfig = Config & {
+  commandRevision: string
+  availableCommands: acp.AvailableCommand[]
+}
+export type AgentSummary = Pick<Agent, 'id' | 'name' | 'registryId'> &
+  Partial<Agent>
+export interface Preset {
+  id: string
+  name: string
+  url: string
+  icon?: string
+  bin: string[]
+  args: string[]
+  env?: Record<string, string>
+  runner?: string
+  pkg?: string
+  local: boolean
+  base?: string
+  command?: string
+  installed?: string
+}
+export type Proposal = {
+  id: string
+  query: string
+  registryId?: string
+  name?: string
+  expires: number
+}
+export type FileItem = {
+  path: string
+  name: string
+  directory?: boolean
+  kind?: Reference['kind']
+  mime?: string
+  start?: number
+  end?: number
+}
+export type FormField = {
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'array'
+  title?: string | null
+  description?: string | null
+  format?: string | null
+  default?: acp.ElicitationContentValue | null
+  minLength?: number | null
+  maxLength?: number | null
+  minimum?: number | null
+  maximum?: number | null
+  pattern?: string | null
+  minItems?: number | null
+  maxItems?: number | null
+  items?: FieldOptions
+} & FieldOptions
+export type FieldOptions = {
+  enum?: string[] | null
+  enumNames?: string[]
+  oneOf?: acp.EnumOption[] | null
+  anyOf?: acp.EnumOption[] | null
+}
+export type Form = {
+  properties: Record<string, FormField>
+  required?: string[] | null
+}
+export type LocalRequest = (
+  acp.ReadTextFileRequest | acp.WriteTextFileRequest | acp.CreateTerminalRequest
+) & { method: string }
+export type Question = { id: string } & (
+  | { kind: 'permission'; params: acp.RequestPermissionRequest }
+  | { kind: 'local'; params: LocalRequest }
+  | {
+      kind: 'elicitation'
+      params: { message: string; sessionId?: string | null } & (
+        | { mode: 'url'; url: string; elicitationId: string }
+        | { mode: 'form'; requestedSchema: Form }
+      )
+    }
+)
+export type VisibleQuestion = Question & { agent: string; cwd: string }
+export type GatewayMode = 'environment' | 'off' | 'local'
+export type Menu = {
+  agents: AgentSummary[]
+  chats?: Chat[]
+  questions: VisibleQuestion[]
+  cwd?: string
+  selected?: Binding | null
+  info?: acp.InitializeResponse | null
+  config: Config | null
+  proposal?: Proposal | null
+  activeTurn: number | null
+  turns: number[]
+  gateway?: string
+  gatewayMode: GatewayMode
+  active: boolean
+  busy: boolean
+  notice?: string | null
+  commandRevision: string | null
+  availableCommands?: acp.AvailableCommand[]
+  auth?: acp.AuthStatusResponse | null
+}
+export type ServiceState = {
+  agents: Agent[]
+  chats: Chat[]
+  questions: VisibleQuestion[]
+  busy: string[]
+  active: string[]
+  info?: acp.InitializeResponse
+  session: ActiveConfig | null
+  events: StoredEvent[]
+  notice?: string
+  gateway?: string
+}

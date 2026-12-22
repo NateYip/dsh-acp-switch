@@ -1,0 +1,269 @@
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { join } from 'node:path'
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
+import { randomUUID } from 'node:crypto'
+import { AgentStore } from './agents.js'
+import { check } from '../../shared/check.js'
+import { z } from 'zod'
+import { draft } from '../../shared/schemas.js'
+import type { Chat, Binding, Event, StoredEvent } from '../../shared/events.js'
+
+const chatRow = z.object({
+  id: z.string(),
+  agent: z.string(),
+  cwd: z.string(),
+  sid: z.string(),
+  title: z.string().nullable(),
+  updated: z.number(),
+  meta: z.string(),
+}) satisfies z.ZodType<Chat>
+const activeRow = chatRow.extend({ session: z.string() })
+const bindingRow = activeRow.extend({
+  previous: z.string().nullable(),
+}) satisfies z.ZodType<Binding>
+const pack = (data: Event) =>
+  zstdCompressSync(Buffer.from(JSON.stringify(data)))
+const unpack = (data: Uint8Array) =>
+  JSON.parse(zstdDecompressSync(data).toString()) as Event
+type PageRow = { seq: number; data: Uint8Array }
+export class Storage extends AgentStore {
+  private readonly db: DatabaseSync
+  private statements = new Map<string, StatementSync>()
+  private prepare(sql: string) {
+    let stmt = this.statements.get(sql)
+    if (!stmt) {
+      stmt = this.db.prepare(sql)
+      this.statements.set(sql, stmt)
+    }
+    return stmt
+  }
+  constructor(dir: string) {
+    super(dir)
+    this.db = new DatabaseSync(join(dir, 'history.sqlite'))
+    this.db.exec(`PRAGMA busy_timeout=3000;
+ CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,agent TEXT,cwd TEXT,sid TEXT,title TEXT,updated INTEGER,meta TEXT DEFAULT '{}',UNIQUE(agent,cwd,sid));
+ CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,chat TEXT,data BLOB);
+ CREATE INDEX IF NOT EXISTS history ON events(chat,seq);
+ CREATE TABLE IF NOT EXISTS replay(chat TEXT, ordinal INTEGER, cutoff INTEGER, data BLOB, PRIMARY KEY(chat,ordinal));
+ CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY,data TEXT);
+ PRAGMA foreign_keys=ON;
+ CREATE TABLE IF NOT EXISTS bindings(session TEXT,agent TEXT,cwd TEXT,chat TEXT REFERENCES chats(id) ON DELETE CASCADE,PRIMARY KEY(session,agent,cwd));
+ CREATE TABLE IF NOT EXISTS selected(session TEXT PRIMARY KEY,chat TEXT UNIQUE REFERENCES chats(id) ON DELETE CASCADE,previous TEXT);
+ CREATE TABLE IF NOT EXISTS turn_events(session TEXT,turn INTEGER,seq INTEGER PRIMARY KEY REFERENCES events(seq) ON DELETE CASCADE);
+ CREATE INDEX IF NOT EXISTS turn_data ON turn_events(session,turn);
+ `)
+  }
+  close() {
+    this.statements.clear()
+    this.db.close()
+  }
+  private transaction(work: () => void) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      work()
+      this.db.exec('COMMIT')
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  list(cwd?: string) {
+    return this.prepare(
+      'SELECT * FROM chats WHERE (? IS NULL OR cwd=?) ORDER BY updated DESC,rowid DESC',
+    )
+      .all(cwd ?? null, cwd ?? null)
+      .map((row) => chatRow.parse(row))
+  }
+  get(id: string) {
+    const row = this.prepare('SELECT * FROM chats WHERE id=?').get(id)
+    check(row, '没有此会话')
+    return chatRow.parse(row)
+  }
+  create(agent: string, cwd: string, sid: string, title?: string) {
+    const id = randomUUID()
+    this.prepare(
+      'INSERT INTO chats(id,agent,cwd,sid,title,updated) VALUES(?,?,?,?,?,?)',
+    ).run(id, agent, cwd, sid, title || '新对话', Date.now())
+    return this.get(id)
+  }
+  touch(id: string) {
+    this.prepare(
+      'UPDATE chats SET updated=MAX(?,(SELECT MAX(updated)+1 FROM chats)) WHERE id=?',
+    ).run(Date.now(), id)
+  }
+  append(id: string, event: Event) {
+    if (event.sessionUpdate === 'session_info_update') {
+      const row = this.get(id)
+      this.prepare('UPDATE chats SET title=?,meta=? WHERE id=?').run(
+        event.title === undefined ? row.title : event.title,
+        JSON.stringify({ ...JSON.parse(row.meta), ...event }),
+        id,
+      )
+    }
+    return Number(
+      this.prepare('INSERT INTO events(chat,data) VALUES(?,?)').run(
+        id,
+        pack(event),
+      ).lastInsertRowid,
+    )
+  }
+  details(session: string, turn: number, after = 0): StoredEvent[] {
+    return this.prepare(
+      'SELECT seq,data FROM turn_events JOIN events USING(seq) WHERE session=? AND turn=? AND seq>? ORDER BY seq LIMIT 100',
+    )
+      .all(session, turn, after)
+      .map((row) => {
+        const { seq, data } = row as PageRow
+        return { ...unpack(data), seq }
+      })
+  }
+  events(id: string, after = 0): StoredEvent[] {
+    return this.prepare(
+      'SELECT seq,data FROM events WHERE chat=? AND seq>? ORDER BY seq LIMIT 500',
+    )
+      .all(id, after)
+      .map((row) => {
+        const { seq, data } = row as PageRow
+        return { seq, ...unpack(data) }
+      })
+  }
+  // Preserve native event IDs across remote loads. Bulk imports commit once.
+  restore(id: string, events: Event[], capture: boolean) {
+    if (!events.length) return
+    this.transaction(() => {
+      const existing = this.hasEvents(id)
+      for (const event of events)
+        if (!existing || event.sessionUpdate === 'session_info_update')
+          this.append(id, event)
+      if (existing && capture) this.replaceReplay(id, events)
+    })
+  }
+  // session/load is a complete snapshot. Keep local event sequence numbers
+  // intact: the native turn footer addresses them even after a fresh load.
+  private replaceReplay(id: string, events: Event[]) {
+    const cutoff = Number(
+      this.prepare(
+        'SELECT COALESCE(MAX(seq),0) AS last FROM events WHERE chat=?',
+      ).get(id)?.last,
+    )
+    const store = this.prepare('INSERT INTO replay VALUES(?,?,?,?)')
+    this.prepare('DELETE FROM replay WHERE chat=?').run(id)
+    events.forEach((event, i) => store.run(id, i + 1, cutoff, pack(event)))
+  }
+  history(id: string, after = 0): StoredEvent[] {
+    const snapshot = this.prepare(
+      'SELECT ordinal,cutoff FROM replay WHERE chat=? ORDER BY ordinal DESC LIMIT 1',
+    ).get(id) as { ordinal: number; cutoff: number } | undefined
+    if (!snapshot) return this.events(id, after)
+    const page = this.prepare(
+      'SELECT ordinal,data FROM replay WHERE chat=? AND ordinal>? ORDER BY ordinal LIMIT 500',
+    )
+      .all(id, after)
+      .map((row) => {
+        const { ordinal, data } = row as { ordinal: number; data: Uint8Array }
+        return { ...unpack(data), seq: ordinal }
+      })
+    if (page.length === 500) return page
+    const seq = snapshot.cutoff + Math.max(0, after - snapshot.ordinal)
+    return page.concat(
+      this.events(id, seq)
+        .slice(0, 500 - page.length)
+        .map((e) => ({
+          ...e,
+          seq: e.seq - snapshot.cutoff + snapshot.ordinal,
+        })),
+    )
+  }
+
+  draft(id: string, data?: unknown): ReturnType<typeof draft.parse> | null {
+    if (data !== undefined) {
+      const clean = draft.parse(data)
+      this.prepare('INSERT OR REPLACE INTO drafts VALUES(?,?)').run(
+        id,
+        JSON.stringify(clean),
+      )
+    }
+    return JSON.parse(
+      (
+        this.prepare('SELECT data FROM drafts WHERE id=?').get(id) as
+          { data: string } | undefined
+      )?.data || 'null',
+    )
+  }
+
+  remove(id: string) {
+    this.transaction(() => {
+      for (const [table, col] of [
+        ['replay', 'chat'],
+        ['events', 'chat'],
+        ['drafts', 'id'],
+        ['chats', 'id'],
+      ])
+        this.prepare('DELETE FROM ' + table + ' WHERE ' + col + '=?').run(id)
+    })
+  }
+  private hasEvents(id: string) {
+    return !!this.prepare('SELECT 1 FROM events WHERE chat=? LIMIT 1').get(id)
+  }
+  setTitle(id: string, title: string) {
+    this.prepare('UPDATE chats SET title=? WHERE id=?').run(title, id)
+  }
+  current(session: string) {
+    const row = this.prepare(
+      'SELECT c.*,s.previous,s.session FROM selected s JOIN chats c ON c.id=s.chat WHERE s.session=?',
+    ).get(session)
+    return row ? bindingRow.parse(row) : undefined
+  }
+  active(cwd?: string) {
+    return this.prepare(
+      'SELECT c.*,s.session FROM selected s JOIN chats c ON c.id=s.chat WHERE (? IS NULL OR c.cwd=?) ORDER BY c.updated DESC',
+    )
+      .all(cwd ?? null, cwd ?? null)
+      .map((row) => activeRow.parse(row))
+  }
+  unbind(session: string) {
+    this.prepare('DELETE FROM selected WHERE session=?').run(session)
+  }
+  cached(session: string, agent: string, cwd: string) {
+    return this.prepare(
+      'SELECT chat FROM bindings WHERE session=? AND agent=? AND cwd=?',
+    ).get(session, agent, cwd)?.chat as string | undefined
+  }
+  occupied(id: string, session: string) {
+    return !!this.prepare(
+      'SELECT 1 FROM selected WHERE chat=? AND session<>?',
+    ).get(id, session)
+  }
+  bind(session: string, row: Chat, previous: unknown) {
+    this.transaction(() => {
+      this.prepare(
+        'INSERT INTO selected VALUES(?,?,?) ON CONFLICT(session) DO UPDATE SET chat=excluded.chat,previous=excluded.previous',
+      ).run(session, row.id, JSON.stringify(previous ?? null))
+      this.prepare('INSERT OR REPLACE INTO bindings VALUES(?,?,?,?)').run(
+        session,
+        row.agent,
+        row.cwd,
+        row.id,
+      )
+      this.touch(row.id)
+    })
+  }
+  turns(session: string) {
+    return this.prepare('SELECT DISTINCT turn FROM turn_events WHERE session=?')
+      .all(session)
+      .map((x) => Number(x.turn))
+  }
+  linked(id?: string, agent?: string | null, cwd?: string, sid?: string) {
+    return this.prepare(
+      'SELECT s.session FROM selected s JOIN chats c ON c.id=s.chat WHERE c.id=? OR (c.agent=? AND c.cwd=? AND c.sid=?)',
+    ).get(id ?? null, agent ?? null, cwd ?? null, sid ?? null)?.session as
+      string | undefined
+  }
+  recordTurn(session: string, turn: number, seq: number) {
+    this.prepare('INSERT OR IGNORE INTO turn_events VALUES(?,?,?)').run(
+      session,
+      turn,
+      seq,
+    )
+  }
+}

@@ -1,0 +1,141 @@
+import { randomUUID } from 'node:crypto'
+import { check } from '../shared/check.js'
+import { prepare } from './content.js'
+import type { Chat, Input, Publish, Answer, Event } from '../shared/events.js'
+import type { Storage } from '../infrastructure/storage/index.js'
+import type { Link } from '../infrastructure/acp/link.js'
+interface Turn {
+  requestId?: string
+  publish?: Publish
+  link?: Link
+  started?: boolean
+  cancelled?: boolean
+  timeout?: boolean
+  configuring?: boolean
+}
+export class TurnManager {
+  readonly busy = new Map<string, Turn>()
+  closed = false
+  constructor(
+    private db: Storage,
+    private getLink: (agent: string, cwd: string) => Link,
+  ) {}
+  async prompt(
+    id: string,
+    input: Input,
+    gateway = false,
+    timeout = 300000,
+    publish?: Publish,
+    requestId: string = randomUUID(),
+  ): Promise<Answer> {
+    check(!this.busy.has(id), '会话忙碌中')
+    const row = this.db.get(id)
+    const turn: Turn = { requestId, publish }
+    this.busy.set(id, turn)
+    let timer: NodeJS.Timeout | undefined, task: Promise<Answer> | undefined
+    try {
+      const work = async () => {
+        turn.link = this.getLink(row.agent, row.cwd)
+        const l = await turn.link.ready
+        const { prompt, event } = await prepare(
+          row.cwd,
+          input,
+          l.caps.promptCapabilities,
+        )
+        check(!turn.cancelled, '已取消')
+        await l.open(row)
+        check(!turn.cancelled, '已取消')
+        const s = l.sessions.get(row.sid)!
+        this.db.append(id, { ...event, gateway, requestId })
+        if (!gateway) this.db.draft(id, { text: '', refs: [] })
+        if (row.title === '新对话')
+          this.db.setTitle(
+            id,
+            event.prompt_parts
+              .map((b) => (b.type === 'text' ? b.text : '@' + b.name))
+              .join('')
+              .slice(0, 45),
+          )
+        this.db.touch(id)
+        const answer: string[] = (s.collect = [])
+        s.publish = publish
+        turn.started = true
+        try {
+          const result = await l.request(
+            'session/prompt',
+            { sessionId: row.sid, prompt },
+            timeout + 2000,
+          )
+          const stop = { sessionUpdate: 'stop' as const, ...result }
+          const seq = this.db.append(id, stop)
+          s.publish?.(stop, seq)
+          return {
+            answer: answer.join(''),
+            conversationId: id,
+            requestId,
+            stopReason: result.stopReason,
+          }
+        } finally {
+          delete s.collect
+          delete s.publish
+        }
+      }
+      task = work()
+      return await Promise.race([
+        task,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            turn.timeout = true
+            this.cancel(row)
+            reject(new Error('请求超时'))
+          }, timeout)
+        }),
+      ])
+    } catch (e) {
+      if (turn.started && !this.closed && !turn.timeout) {
+        const event: Event = {
+          sessionUpdate: 'stop',
+          stopReason: turn.cancelled ? 'cancelled' : 'error',
+        }
+        const seq = this.db.append(id, event)
+        publish?.(event, seq)
+      }
+      throw e
+    } finally {
+      clearTimeout(timer)
+      const release = () => {
+        if (this.busy.get(id) === turn) this.busy.delete(id)
+      }
+      if (turn.timeout && task)
+        task.then(release, () => {
+          if (turn.started && !this.closed)
+            this.db.append(id, {
+              sessionUpdate: 'stop',
+              stopReason: 'cancelled',
+            })
+          release()
+        })
+      else release()
+    }
+  }
+  cancel(row: Chat) {
+    const t = this.busy.get(row.id)
+    if (!t || t.cancelled || t.configuring) return
+    t.cancelled = true
+    const l = t.link
+    if (!l) return
+    l.questions.cancel(row.sid)
+    l.tools.close(row.sid)
+    if (t.started) {
+      const event: Event = { sessionUpdate: 'cancelling' }
+      const seq = this.db.append(row.id, event)
+      t.publish?.(event, seq)
+      l.conn.agent
+        .notify('session/cancel', { sessionId: row.sid })
+        .catch(() => l.close())
+      setTimeout(() => {
+        if (this.busy.get(row.id) === t) l.close()
+      }, 4000).unref()
+    }
+  }
+}

@@ -1,0 +1,101 @@
+import type { Answer, Binding } from '../shared/events.js'
+import type { Payload, RpcResult } from '../shared/contracts.js'
+import type { Selection } from '../shared/model-options.js'
+import type { Suggestions } from '../infrastructure/discovery.js'
+import type { Adapter } from './stream-adapter.js'
+
+// Minimal surface consumed from the DSH 0.3 host. The plugin is loaded by
+// Cordis, so none of the desktop application's modules are imported at runtime.
+export type SignalHandler = (
+  method: string,
+  data: unknown,
+  signal: AbortSignal,
+  peer?: { principal?: { kind: string } },
+) => Promise<RpcResult<unknown>>
+export interface Agent {
+  id: string
+  session: { header?: { origin?: string }; sessionId?: string }
+  status: string
+  inbox: { nextTurn: unknown[]; nextStep: unknown[] }
+  model: { current(): Selection | undefined; select(s: Selection): void }
+}
+export interface Attachment {
+  name?: string
+  bytes: number
+  mediaType: string
+}
+export type Message = {
+  source: { kind: string; rpcId?: string }
+  content: (
+    | { type: 'text'; text: string }
+    | { type: 'image' | 'file'; attachment: Attachment }
+  )[]
+}
+export interface Prompt {
+  sessionId: string
+  requestId: string
+  mode: 'queue'
+  content: (
+    | { type: 'text'; text: string }
+    | NonNullable<Payload<'command'>['attachments']>[number]
+  )[]
+}
+interface Hooks {
+  'agent/inbox/claimed': { agent: Agent }
+  'agent/pre-step': {
+    agent: Agent
+    turn: number
+    modelSelection: Selection
+    messages: Message[]
+    signal: AbortSignal
+  }
+  'agent/status': { agent: Agent; status: string }
+  'agent/disposed': { agent: Agent }
+}
+export interface Host {
+  llm: { registerAdapter(providers: string[], adapter: Adapter): void }
+  tools: { register(tool: ReturnType<Suggestions['tool']>): void }
+  on<K extends keyof Hooks>(
+    event: K,
+    fn: (arg: Hooks[K], next: () => Promise<{ kind: string }>) => unknown,
+    opts: { global: true },
+  ): void
+  agents: { get(id: string): Agent | undefined }
+  sessionController: {
+    resolveAgent(id: string): Promise<{ agent?: Agent }>
+    prompt(request: Prompt, signal: AbortSignal): Promise<unknown>
+  }
+  agentDefaultModel: { currentSelection(): Selection }
+  workingDirectory: {
+    host(s: Agent['session']): unknown
+    get(s: Agent['session']): string
+  }
+  attachments: {
+    readImage(
+      ref: Attachment,
+      signal: AbortSignal,
+    ): Promise<{ data: Uint8Array }>
+    fileHostPath(ref: Attachment): string | undefined
+  }
+  connection: { rpc: { handle(path: string, fn: SignalHandler): void } }
+  effect(fn: () => () => Promise<void>, name: string): void
+}
+export type ExternalRequest = PromiseWithResolvers<Answer> & {
+  session: string
+  requestId: string
+  accepted?: boolean
+}
+export type Step = {
+  row: Binding
+  turn: number
+  input: Message[]
+  signal: AbortSignal
+  request?: ExternalRequest
+}
+export type StreamOptions = { sessionId: string; purpose?: string }
+export type Block = { type: 'text' | 'reasoning'; text: string }
+export type StreamEvent =
+  | { type: 'block-start'; index: number; blockType: Block['type'] }
+  | { type: 'text-delta' | 'reasoning-delta'; index: number; text: string }
+  | { type: 'block-end'; index: number; block: Block }
+  | { type: 'finish'; reason: { kind: 'max-tokens' | 'stop' } }

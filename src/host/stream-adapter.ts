@@ -1,0 +1,171 @@
+import type { NativeBridge } from './bridge.js'
+
+import type { Block, Step, StreamEvent, StreamOptions } from './dsh.js'
+import type { Publish, Answer } from '../shared/events.js'
+import { codeOf } from '../shared/check.js'
+import { Readable } from 'node:stream'
+import { fromDSH } from './references.js'
+// A private adapter keeps the native loop responsible for recording turns,
+// streaming deltas and handling its own stop button. Never advertise these
+// session-only routes as global user-selectable models.
+export class Adapter {
+  constructor(private bridge: NativeBridge) {}
+  providerInfo(id: string) {
+    return { id, name: 'ACP' }
+  }
+  providerRetryPolicy() {
+    return undefined
+  }
+  imageRequestPricing() {
+    return undefined
+  }
+  imageRequestTarget(
+    _provider: string,
+    _model: string,
+    image: { width: number; height: number; bytes: number },
+  ) {
+    return {
+      width: image.width,
+      height: image.height,
+      maxImageBytes: image.bytes,
+      imageTargetBytes: image.bytes,
+    }
+  }
+  async listModels() {
+    return []
+  }
+  async resolveModel(provider: string, id: string) {
+    return { provider, id, name: id, inputModalities: ['text', 'image'] }
+  }
+  async prepareCall(provider: string, id: string) {
+    return {
+      model: await this.resolveModel(provider, id),
+      stream: (options: StreamOptions) => this.bridge.stream(options),
+    }
+  }
+}
+
+export async function* streamStep(
+  bridge: NativeBridge,
+  session: string,
+  step: Step,
+): AsyncGenerator<StreamEvent> {
+  const { row, signal, request, turn } = step
+  type Chunk = Block & { message?: string | null }
+  const queue = new Readable({
+    objectMode: true,
+    highWaterMark: 4096,
+    read() {},
+  })
+  let done = false
+  const publish: Publish = (event, seq) => {
+    const kind = event.sessionUpdate
+    if (kind === 'stop' && event.stopReason === 'end_turn') return
+    if (
+      (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') &&
+      event.content.type === 'text'
+    ) {
+      if (queue.destroyed) return
+      if (
+        !queue.push({
+          type: kind === 'agent_message_chunk' ? 'text' : 'reasoning',
+          text: event.content.text,
+          message: event.messageId,
+        })
+      ) {
+        queue.destroy(Error('消息积压过多，已停止当前任务'))
+        bridge.service.cancel(row)
+      }
+    } else if (
+      [
+        'tool_call',
+        'tool_call_update',
+        'plan',
+        'terminal',
+        'notice',
+        'agent_message_chunk',
+        'usage_update',
+        'cancelling',
+        'stop',
+        'agent_thought_chunk',
+      ].includes(kind)
+    ) {
+      bridge.db.recordTurn(session, turn, seq)
+    }
+  }
+  const cancel = () => {
+    bridge.service.cancel(row)
+    queue.destroy()
+  }
+  signal.addEventListener('abort', cancel, { once: true })
+  let task: Promise<Answer> | undefined
+  try {
+    const input = await fromDSH(bridge.ctx, step.input, signal)
+    if (!request) bridge.references.consume(session, row, input)
+    signal.throwIfAborted()
+    task = bridge.service.prompt(
+      row.id,
+      input,
+      !!request,
+      300000,
+      publish,
+      request?.requestId,
+    )
+    task.then(
+      () => {
+        done = true
+        queue.push(null)
+      },
+      (err: Error) => {
+        done = true
+        queue.destroy(err)
+      },
+    )
+    let index = -1,
+      block: Block | undefined,
+      message: string | null | undefined
+    for await (const part of queue as AsyncIterable<Chunk>) {
+      signal.throwIfAborted()
+      if (block?.type !== part.type || message !== part.message) {
+        if (block) yield { type: 'block-end', index, block }
+        block = { type: part.type, text: '' }
+        message = part.message
+        yield { type: 'block-start', index: ++index, blockType: part.type }
+      }
+      block.text += part.text
+      yield {
+        type: part.type === 'text' ? 'text-delta' : 'reasoning-delta',
+        index,
+        text: part.text,
+      }
+    }
+    signal.throwIfAborted()
+    const result = await task
+    if (block) yield { type: 'block-end', index, block }
+    if (!block || block.type === 'reasoning') {
+      const text =
+        result.stopReason === 'end_turn'
+          ? '本轮已结束。'
+          : 'ACP · ' + result.stopReason
+      yield { type: 'block-start', index: ++index, blockType: 'text' }
+      yield { type: 'text-delta', index, text }
+      yield { type: 'block-end', index, block: { type: 'text', text } }
+    }
+    request?.resolve(result)
+    yield {
+      type: 'finish',
+      reason: {
+        kind: result.stopReason === 'max_tokens' ? 'max-tokens' : 'stop',
+      },
+    }
+  } catch (e) {
+    request?.reject(e)
+    if (codeOf(e) === -32000)
+      throw Error('请打开 Agent 菜单，在「管理 Agent」中重新登录')
+    throw e
+  } finally {
+    queue.destroy()
+    signal.removeEventListener('abort', cancel)
+    if (task && !done) cancel()
+  }
+}
