@@ -4,20 +4,30 @@
   "type": "module",
   "description": "在 DeepSeek Harness 中连接和切换本机 ACP Agent",
   "engines": {
-    "node": ">=22.15"
+    "node": ">=22.15",
+    "dsh": "^0.3.0-rc.4"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NateYip/dsh-acp-switch.git"
+  },
+  "homepage": "https://github.com/NateYip/dsh-acp-switch#readme",
   "exports": {
     ".": "./dist/index.js",
     "./client": "./dist/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon": "./docs/icons/dsh-acp-switch.svg",
+    "./locale/*.json": "./locale/*.json"
   },
   "main": "./dist/index.js",
   "files": [
     "dist",
     "cordis.patch.yml",
+    "locale",
     "docs/slots.md",
-    "docs/Apache-2.0.txt"
+    "docs/Apache-2.0.txt",
+    "docs/icons/dsh-acp-switch.svg"
   ],
   "dsh": {
     "bundle": {
@@ -47,6 +57,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "test:browser": "node --import tsx tests/browser.ts",
     "prepack": "npm run build",
+    "prepare": "npm run build",
     "registry:update": "node --import tsx scripts/update-registry.ts",
     "icons:update": "node --import tsx scripts/update-icons.ts"
   },

@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "title": {
+    "en": "ACP plugins",
+    "zh": "ACP 插件"
+  },
+  "description": {
+    "en": "Bundles for connecting local ACP agents to DeepSeek Harness.",
+    "zh": "把本机 ACP Agent 接入 DeepSeek Harness 的组合包。"
+  },
+  "plugins": [
+    {
+      "name": "dsh-acp-switch",
+      "title": {
+        "en": "ACP agent switch",
+        "zh": "ACP Agent 切换"
+      },
+      "description": {
+        "en": "Switch the native DSH conversation to a local ACP v1 stdio agent, with the official ACP Registry icons and a default fallback.",
+        "zh": "在 DSH 原生聊天里切换本机 ACP v1 Agent，目录项使用官方 ACP Registry 图标并带默认兜底。"
+      },
+      "icon": "icons/dsh-acp-switch.svg",
+      "author": "NiteYip",
+      "homepage": "https://github.com/NateYip/dsh-acp-switch#readme",
+      "repository": {
+        "url": "https://github.com/NateYip/dsh-acp-switch"
+      },
+      "versions": [
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1797932126,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -18,7 +18,7 @@
 - Agent 只提供推理强度时，在「默认模型」下调节。没有公布模型时使用 Agent 默认模型，不支持推理强度时隐藏该项。显示「未连接」时，在 Agent 菜单重新选择它即可尝试恢复。
 - ACP 的更改只发给当前 ACP 会话。即使中途换过多个 Agent，切回「DSH 原生」也会恢复切出前的模型和推理强度。DSH 的全局默认值不变。
 
-本版适配 DSH 0.3.0-rc.2 和 ACP v1 的[会话配置选项](https://agentclientprotocol.com/protocol/v1/session-config-options)。旧适配器若只提供实验性的 `session/set_model`，插件会沿用其当前模型。
+本版适配 DSH 0.3.0-rc.4 和 ACP v1 的[会话配置选项](https://agentclientprotocol.com/protocol/v1/session-config-options)。旧适配器若只提供实验性的 `session/set_model`，插件会沿用其当前模型。
 
 ## 添加 Agent
 
@@ -101,5 +101,18 @@
 [RPC 契约](src/shared/contracts.ts) 为前后端提供方法名、参数和返回类型。新增方法时同步更新对应的输入校验和返回类型。DSH 运行时提供 React 和 UI 组件，宿主升级时需检查 [宿主接口](src/host/dsh.ts)、[前端接口](src/ui/types.ts) 和 [组件声明](src/ui/dsh.d.ts)。
 
 `npm run registry:update` 从[官方目录](https://github.com/agentclientprotocol/registry)重新生成精简的启动数据，`npm run icons:update` 从官方 CDN 刷新图标数据。发布前请检查命令、包版本、环境变量和图标变动。目录数据经过筛选、合并和命令名映射，图标经过标签与属性白名单清理，遵循 [Apache-2.0](docs/Apache-2.0.txt)。
+
+## 分发
+
+包名为 `dsh-acp-switch`，`prepack` 与 `prepare` 都会先构建，因此发布的 npm 包和本地目录之外的 Git 安装都带着 `dist/`。
+
+| 方式 | 命令或地址 |
+| --- | --- |
+| npm | `npm publish`（首次发布前先修好本机 npm 缓存权限），安装 `dsh plugin --profile <profile> add dsh-acp-switch` |
+| Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`，pnpm 会执行 `prepare` 构建 |
+| 本地 | `dsh plugin --profile web add ./` 或插件页「添加插件」选目录 |
+| 插件索引 | [docs/index.json](docs/index.json)，由 GitHub Pages 的 `/docs` 提供；用户把 `https://NateYip.github.io/dsh-acp-switch/index.json` 加进「发现 → 添加索引源」 |
+
+索引的 `versions[].source` 目前是 npm 源，未执行 `npm publish` 前该条目仅为占位、不能安装；发布后把 `publishTimestamp` 更新为实际发布时间。
 
 [Slot 接线说明](docs/slots.md) · [前端入口](src/ui/index.tsx) · [目录和对话工具](src/infrastructure/discovery.ts) · [原生适配器](src/host/bridge.ts) · [ACP 连接](src/infrastructure/acp/link.ts)
