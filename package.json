@@ -25,7 +25,7 @@
     "dist",
     "cordis.patch.yml",
     "locale",
-    "docs/slots.md",
+    "README.zh-CN.md",
     "docs/Apache-2.0.txt",
     "docs/icons/dsh-acp-switch.svg"
   ],
