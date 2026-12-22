@@ -109,7 +109,7 @@
 | 方式 | 命令或地址 |
 | --- | --- |
 | npm | `npm publish`（首次发布前先修好本机 npm 缓存权限），安装 `dsh plugin --profile <profile> add dsh-acp-switch` |
-| Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`，pnpm 会执行 `prepare` 构建 |
+| Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`，pnpm 11 需要先放行构建脚本，再由 `prepare` 构建 `dist/`；因此推荐优先用 npm 包 |
 | 本地 | `dsh plugin --profile web add ./` 或插件页「添加插件」选目录 |
 | 插件索引 | [docs/index.json](docs/index.json)，由 GitHub Pages 的 `/docs` 提供；用户把 `https://NateYip.github.io/dsh-acp-switch/index.json` 加进「发现 → 添加索引源」 |
 
