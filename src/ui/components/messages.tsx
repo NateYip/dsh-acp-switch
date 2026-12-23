@@ -61,13 +61,22 @@ function translated(
 const status = (value: string) => translated(statuses, value)
 const reason = (value: string) => translated(reasons, value)
 
-function Block({ b }: { b: Part }) {
+function Block({
+  b,
+  prose = false,
+  streaming = false,
+}: {
+  b: Part
+  prose?: boolean
+  streaming?: boolean
+}) {
   if (b.type === 'text')
     return (
       <MarkdownText
         text={b.text}
         labels={labels()}
-        variant="compact"
+        variant={prose ? undefined : 'compact'}
+        streaming={streaming}
         omitHtml
       />
     )
@@ -129,6 +138,44 @@ function toolIcon(kind?: string | null) {
   }
 }
 
+function hasPayload(value: unknown): boolean {
+  if (value == null) return false
+  if (typeof value === 'string') return value.trim().length > 0
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return true
+}
+
+function Thought({
+  blocks,
+  live,
+}: {
+  blocks: Part[]
+  live: boolean
+}) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <DisclosureRow
+      className="acp-thought"
+      icon={<ThinkIcon size={14} />}
+      title={t('message.thinking')}
+      open={expanded}
+      expandable={blocks.length > 0}
+      onToggle={() => setExpanded((v) => !v)}
+      running={live}
+      expandOnRowClick
+      previewChevron={blocks.length > 0}
+      keepContentWhenOpen
+    >
+      <div className="acp-tool-body">
+        {blocks.map((b, i) => (
+          <Block key={i} b={b} streaming={live} />
+        ))}
+      </div>
+    </DisclosureRow>
+  )
+}
+
 function Tool({
   item: tool,
   terminals,
@@ -164,11 +211,13 @@ function Tool({
   const pending =
     !tool.status || tool.status === 'in_progress' || tool.status === 'pending'
   const running = live && pending
+  const showRawInput = hasPayload(tool.rawInput)
+  const showRawOutput = hasPayload(tool.rawOutput)
   const hasDetails = !!(
     tool.locations?.length ||
-    tool.rawInput != null ||
+    showRawInput ||
     tool.content?.length ||
-    tool.rawOutput != null
+    showRawOutput
   )
   const badge =
     !live && pending ? (
@@ -206,7 +255,7 @@ function Tool({
               {l.line ? ':' + l.line : ''}
             </Button>
           ))}
-          {tool.rawInput != null && (
+          {showRawInput && (
             <pre>{JSON.stringify(tool.rawInput, null, 2)}</pre>
           )}
           {tool.content?.map((c, i) =>
@@ -243,7 +292,7 @@ function Tool({
               />
             ),
           )}
-          {tool.rawOutput != null &&
+          {showRawOutput &&
             (!tool.content?.length &&
             typeof tool.rawOutput === 'string' &&
             (tool.kind === 'read' || tool.kind === 'execute') ? (
@@ -485,19 +534,22 @@ export function Transcript({
             return live ? (
               <small key={e.seq}>{t('message.stopping')}</small>
             ) : null
-          case 'agent_thought_chunk':
+          case 'agent_thought_chunk': {
+            const activeThought = live && e === items.at(-1)
             return (
-              <details key={e.seq}>
-                <summary>{t('message.thinking')}</summary>
-                {e.blocks.map((b, i) => (
-                  <Block key={i} b={b} />
-                ))}
-              </details>
+              <Thought
+                key={e.seq}
+                blocks={e.blocks}
+                live={activeThought}
+              />
             )
+          }
           case 'user_message_chunk':
-          case 'agent_message_chunk':
+          case 'agent_message_chunk': {
+            const prose = !history && e.sessionUpdate === 'agent_message_chunk'
+            const streaming = prose && live && e === items.at(-1)
             return (
-              <div key={e.seq}>
+              <div key={e.seq} className={prose ? 'acp-prose' : undefined}>
                 {history && (
                   <small>
                     {e.sessionUpdate === 'user_message_chunk'
@@ -506,10 +558,11 @@ export function Transcript({
                   </small>
                 )}
                 {e.blocks.map((b, i) => (
-                  <Block key={i} b={b} />
+                  <Block key={i} b={b} prose={prose} streaming={streaming} />
                 ))}
               </div>
             )
+          }
           default:
             return null
         }
@@ -649,162 +702,164 @@ export function Question({
   }
   const rawPayload = q.kind === 'permission' ? q.params.toolCall : p
   return (
-    <section
-      className="acp-ui acp-question acp-card"
-      onKeyDown={onKeyDown}
-      aria-busy={submitting}
-    >
-      <div className="acp-card-strip">
-        <StateDot state={submitting ? 'ongoing' : 'warning'} />
-        <span>
-          {q.agent} ·{' '}
-          {q.kind === 'permission'
-            ? t('message.permission')
-            : q.kind === 'local'
-              ? t('message.local')
-              : t('message.info')}
-        </span>
-      </div>
-      <div className="acp-card-body" tabIndex={0}>
-        <div className="acp-card-title">
-          {q.kind === 'permission'
-            ? t('message.allowTool')
-            : q.kind === 'local'
-              ? t('message.allowLocal')
-              : 'message' in p
-                ? p.message
+    <div className="acp-ui acp-approval-root">
+      <section
+        className="acp-question acp-card"
+        onKeyDown={onKeyDown}
+        aria-busy={submitting}
+      >
+        <div className="acp-card-strip">
+          <StateDot state={submitting ? 'ongoing' : 'warning'} />
+          <span>
+            {q.agent} ·{' '}
+            {q.kind === 'permission'
+              ? t('message.permission')
+              : q.kind === 'local'
+                ? t('message.local')
                 : t('message.info')}
+          </span>
         </div>
-        {command && <code className="acp-card-cmd">{command}</code>}
-        {detail && q.kind !== 'elicitation' && (
-          <p className="acp-card-desc">{detail}</p>
-        )}
-        <small>
-          {q.child && t('message.child') + ' · ' + q.child + ' · '}
-          {q.cwd}
-        </small>
-        {q.kind === 'permission' || q.kind === 'local' ? (
-          <details className="acp-raw-detail">
-            <summary>{t('message.details')}</summary>
-            <pre>{JSON.stringify(rawPayload, null, 2)}</pre>
-          </details>
-        ) : schema ? (
-          <form id={'acp-form-' + q.id} onSubmit={submit}>
-            <small>{t('message.warning')}</small>
-            {Object.entries(schema.properties).map(([n, s]) => (
-              <Field
-                key={n}
-                name={n}
-                s={s}
-                required={schema.required?.includes(n)}
-              />
-            ))}
-          </form>
-        ) : url ? (
-          <>
-            <b>
-              {t('message.domain')} {url.host}
-            </b>
-            <pre dir="ltr">{'url' in p ? p.url : ''}</pre>
-            {url.hostname.includes('xn--') && (
-              <strong className="acp-error">{t('message.idn')}</strong>
-            )}
-            <small>{t('message.verify')}</small>
-          </>
-        ) : (
-          <details className="acp-raw-detail">
-            <summary>{t('message.details')}</summary>
-            <pre>{JSON.stringify(p, null, 2)}</pre>
-          </details>
-        )}
-      </div>
-      <div className="acp-card-actions">
-        <Button
-          size="sm"
-          variant="toolbar"
-          disabled={submitting}
-          onClick={() => answer({ action: 'cancel' })}
-        >
-          {t('message.cancel')}
-        </Button>
-        <div className="acp-actions acp-permissions">
-          {q.kind === 'permission' ? (
-            q.params.options.map((o) => (
-              <Button
-                size="sm"
-                key={o.optionId}
-                title={permissionLabel(o.kind)}
-                variant={o.kind === 'allow_once' ? 'primary' : 'outline'}
-                disabled={submitting}
-                onClick={() => answer({ optionId: o.optionId })}
-              >
-                {o.name || permissionLabel(o.kind)}
-              </Button>
-            ))
-          ) : q.kind === 'local' ? (
+        <div className="acp-card-body" tabIndex={0}>
+          <div className="acp-card-title">
+            {q.kind === 'permission'
+              ? t('message.allowTool')
+              : q.kind === 'local'
+                ? t('message.allowLocal')
+                : 'message' in p
+                  ? p.message
+                  : t('message.info')}
+          </div>
+          {command && <code className="acp-card-cmd">{command}</code>}
+          {detail && q.kind !== 'elicitation' && (
+            <p className="acp-card-desc">{detail}</p>
+          )}
+          <small>
+            {q.child && t('message.child') + ' · ' + q.child + ' · '}
+            {q.cwd}
+          </small>
+          {q.kind === 'permission' || q.kind === 'local' ? (
+            <details className="acp-raw-detail">
+              <summary>{t('message.details')}</summary>
+              <pre>{JSON.stringify(rawPayload, null, 2)}</pre>
+            </details>
+          ) : schema ? (
+            <form id={'acp-form-' + q.id} onSubmit={submit}>
+              <small>{t('message.warning')}</small>
+              {Object.entries(schema.properties).map(([n, s]) => (
+                <Field
+                  key={n}
+                  name={n}
+                  s={s}
+                  required={schema.required?.includes(n)}
+                />
+              ))}
+            </form>
+          ) : url ? (
             <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={submitting}
-                onClick={() => answer({ action: 'decline' })}
-              >
-                {t('message.decline')}
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={submitting}
-                onClick={() => answer({ action: 'accept' })}
-              >
-                {t('message.allow')}
-              </Button>
+              <b>
+                {t('message.domain')} {url.host}
+              </b>
+              <pre dir="ltr">{'url' in p ? p.url : ''}</pre>
+              {url.hostname.includes('xn--') && (
+                <strong className="acp-error">{t('message.idn')}</strong>
+              )}
+              <small>{t('message.verify')}</small>
             </>
           ) : (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={submitting}
-                onClick={() => answer({ action: 'decline' })}
-              >
-                {t('message.decline')}
-              </Button>
-              {schema ? (
+            <details className="acp-raw-detail">
+              <summary>{t('message.details')}</summary>
+              <pre>{JSON.stringify(p, null, 2)}</pre>
+            </details>
+          )}
+        </div>
+        <div className="acp-card-actions">
+          <Button
+            variant="toolbar"
+            disabled={submitting}
+            onClick={() => answer({ action: 'cancel' })}
+          >
+            {t('message.cancel')}
+          </Button>
+          <div className="acp-actions acp-permissions">
+            {q.kind === 'permission' ? (
+              q.params.options.map((o) => {
+                const isReject =
+                  o.kind === 'reject_once' || o.kind === 'reject_always'
+                return (
+                  <Button
+                    key={o.optionId}
+                    className={isReject ? 'acp-reject' : undefined}
+                    title={permissionLabel(o.kind)}
+                    variant={o.kind === 'allow_once' ? 'primary' : 'outline'}
+                    disabled={submitting}
+                    onClick={() => answer({ optionId: o.optionId })}
+                  >
+                    {o.name || permissionLabel(o.kind)}
+                  </Button>
+                )
+              })
+            ) : q.kind === 'local' ? (
+              <>
                 <Button
-                  size="sm"
-                  type="submit"
-                  form={'acp-form-' + q.id}
-                  variant="primary"
+                  className="acp-reject"
+                  variant="outline"
                   disabled={submitting}
+                  onClick={() => answer({ action: 'decline' })}
                 >
-                  {t('message.submit')}
+                  {t('message.decline')}
                 </Button>
-              ) : url ? (
-                <a
-                  className="acp-open-link"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={url.href}
-                  onClick={() => answer({ action: 'accept' })}
-                >
-                  {t('message.open')}
-                </a>
-              ) : (
                 <Button
-                  size="sm"
                   variant="primary"
                   disabled={submitting}
                   onClick={() => answer({ action: 'accept' })}
                 >
                   {t('message.allow')}
                 </Button>
-              )}
-            </>
-          )}
+              </>
+            ) : (
+              <>
+                <Button
+                  className="acp-reject"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => answer({ action: 'decline' })}
+                >
+                  {t('message.decline')}
+                </Button>
+                {schema ? (
+                  <Button
+                    type="submit"
+                    form={'acp-form-' + q.id}
+                    variant="primary"
+                    disabled={submitting}
+                  >
+                    {t('message.submit')}
+                  </Button>
+                ) : url ? (
+                  <a
+                    className="acp-open-link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={url.href}
+                    onClick={() => answer({ action: 'accept' })}
+                  >
+                    {t('message.open')}
+                  </a>
+                ) : (
+                  <Button
+                    variant="primary"
+                    disabled={submitting}
+                    onClick={() => answer({ action: 'accept' })}
+                  >
+                    {t('message.allow')}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   )
 }
 

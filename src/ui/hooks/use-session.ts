@@ -35,10 +35,34 @@ export function useTurnEvents(bus: Channel, number: number, closed: boolean) {
     setEvents([])
   }, [bus, number])
   useEffect(() => {
-    if (!version) return
+    if (!version) {
+      if (closed) {
+        cursor.current = 0
+        setEvents([])
+      }
+      return
+    }
     let stale = false,
       timer: ReturnType<typeof setTimeout> | undefined
-    async function read() {
+    async function reloadClosed() {
+      try {
+        const all: StoredEvent[] = []
+        let after = 0
+        while (!stale) {
+          const page = await bus.request('turn', { turn: number, after })
+          if (stale) return
+          all.push(...page)
+          if (page.length < 100) break
+          after = page.at(-1)!.seq
+        }
+        if (stale) return
+        cursor.current = all.at(-1)?.seq ?? 0
+        setEvents(all)
+      } catch {
+        if (!stale) timer = setTimeout(reloadClosed, 1500)
+      }
+    }
+    async function readLive() {
       try {
         const page = await bus.request('turn', {
           turn: number,
@@ -49,13 +73,12 @@ export function useTurnEvents(bus: Channel, number: number, closed: boolean) {
           cursor.current = page.at(-1)!.seq
           setEvents((items) => [...items, ...page])
         }
-        if (!closed || page.length === 100)
-          timer = setTimeout(read, page.length === 100 ? 0 : 450)
+        timer = setTimeout(readLive, page.length === 100 ? 0 : 150)
       } catch {
-        if (!stale) timer = setTimeout(read, 1500)
+        if (!stale) timer = setTimeout(readLive, 1500)
       }
     }
-    void read()
+    void (closed ? reloadClosed() : readLive())
     return () => {
       stale = true
       clearTimeout(timer)

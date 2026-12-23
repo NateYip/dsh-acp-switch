@@ -150,6 +150,7 @@ export function project(events: StoredEvent[]) {
         const t = { ...e }
         tools.set(e.toolCallId, t)
         items.push(t)
+        messages.clear()
       }
       continue
     }

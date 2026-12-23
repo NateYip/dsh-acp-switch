@@ -34,11 +34,32 @@ export class TurnManager {
     const row = this.db.get(id)
     const turn: Turn = { requestId, publish }
     this.busy.set(id, turn)
-    let timer: NodeJS.Timeout | undefined, task: Promise<Answer> | undefined
+    let timer: NodeJS.Timeout | undefined,
+      task: Promise<Answer> | undefined,
+      settled = false
+    const idleTimeout = Promise.withResolvers<never>()
+    // Idle watchdog: reset on any live session update, and pause while waiting
+    // on a user approval or elicitation prompt so long tasks never get cut off.
+    const arm = () => {
+      clearTimeout(timer)
+      if (settled || !Number.isFinite(timeout) || timeout <= 0) return
+      timer = setTimeout(() => {
+        if (settled) return
+        if (turn.link?.hasPendingQuestion(row.sid)) {
+          arm()
+          return
+        }
+        turn.timeout = true
+        this.cancel(row)
+        idleTimeout.reject(problem('error.timeout'))
+      }, timeout)
+    }
+    arm()
     try {
       const work = async () => {
         turn.link = this.getLink(row.agent, row.cwd)
         const l = await turn.link.ready
+        arm()
         const { prompt, event } = await prepare(
           row.cwd,
           input,
@@ -46,6 +67,7 @@ export class TurnManager {
         )
         check(!turn.cancelled, 'error.cancelled')
         await l.open(row)
+        arm()
         check(!turn.cancelled, 'error.cancelled')
         const s = l.sessions.get(row.sid)!
         this.db.append(id, { ...event, gateway, requestId })
@@ -62,13 +84,14 @@ export class TurnManager {
         this.db.touch(id)
         const answer: string[] = (s.collect = [])
         s.publish = publish
+        s.onActivity = arm
         turn.started = true
         turn.interrupt = new AbortController()
         try {
           const result = await l.request(
             'session/prompt',
             { sessionId: row.sid, prompt },
-            timeout + 2000,
+            null,
             turn.interrupt.signal,
           )
           const stop = { sessionUpdate: 'stop' as const, ...result }
@@ -84,19 +107,11 @@ export class TurnManager {
           clearTimeout(turn.grace)
           delete s.collect
           delete s.publish
+          delete s.onActivity
         }
       }
       task = work()
-      return await Promise.race([
-        task,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            turn.timeout = true
-            this.cancel(row)
-            reject(problem('error.timeout'))
-          }, timeout)
-        }),
-      ])
+      return await Promise.race([task, idleTimeout.promise])
     } catch (e) {
       if (turn.started && !this.closed && !turn.timeout) {
         const event: Event = {
@@ -115,6 +130,7 @@ export class TurnManager {
       }
       throw e
     } finally {
+      settled = true
       clearTimeout(timer)
       const release = () => {
         if (this.busy.get(id) === turn) this.busy.delete(id)

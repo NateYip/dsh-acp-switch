@@ -287,6 +287,15 @@ export class Storage extends AgentStore {
     ).get(id ?? null, agent ?? null, cwd ?? null, sid ?? null)?.session as
       string | undefined
   }
+  trimTurnActivity(session: string, turn: number, seqs: readonly number[]) {
+    if (!seqs.length) return
+    this.transaction(() => {
+      const del = this.prepare(
+        'DELETE FROM turn_events WHERE session=? AND turn=? AND seq=?',
+      )
+      for (const seq of seqs) del.run(session, turn, seq)
+    })
+  }
   recordActivity(
     chat: string,
     event: Event,

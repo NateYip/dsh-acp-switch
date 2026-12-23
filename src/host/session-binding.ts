@@ -138,12 +138,19 @@ export class SessionBinding {
     }
     this.external.set(requestId, request)
     const controller = new AbortController()
-    const timer = setTimeout(() => {
-      controller.abort()
-      if (this.service.busy.get(row.id)?.requestId === requestId)
-        this.service.cancel(row)
-      pending.reject(problem('error.timeout'))
-    }, 300000)
+    let timer: NodeJS.Timeout | undefined
+    const arm = () => {
+      timer = setTimeout(() => {
+        // Once TurnManager owns this request, its idle watchdog enforces liveness.
+        if (this.service.busy.get(row.id)?.requestId === requestId) {
+          arm()
+          return
+        }
+        controller.abort()
+        pending.reject(problem('error.timeout'))
+      }, 300000)
+    }
+    arm()
     try {
       this.ctx.sessionController
         .prompt(

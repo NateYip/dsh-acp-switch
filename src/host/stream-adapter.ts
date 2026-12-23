@@ -3,7 +3,6 @@ import type { NativeBridge } from './bridge.js'
 import type { Block, Step, StreamEvent, StreamOptions } from './dsh.js'
 import type { Publish, Answer } from '../shared/events.js'
 import { problem, codeOf, formatMessage } from '../shared/check.js'
-import { Readable } from 'node:stream'
 import { fromDSH } from './references.js'
 // A private adapter keeps the native loop responsible for recording turns,
 // streaming deltas and handling its own stop button. Never advertise these
@@ -51,12 +50,10 @@ export async function* streamStep(
   step: Step,
 ): AsyncGenerator<StreamEvent> {
   const { row, signal, request, turn } = step
-  type Chunk = Block & { message?: string | null }
-  const queue = new Readable({
-    objectMode: true,
-    highWaterMark: 4096,
-    read() {},
-  })
+  type Chunk = Block & { message?: string | null; seq: number }
+  const seenTools = new Set<string>()
+  let trailing: Chunk[] = []
+  let hadText = false
   let done = false
   const publish: Publish = (event, seq) => {
     const kind = event.sessionUpdate
@@ -69,18 +66,18 @@ export async function* streamStep(
       (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') &&
       event.content.type === 'text'
     ) {
-      if (queue.destroyed) return
-      if (
-        !queue.push({
-          type: kind === 'agent_message_chunk' ? 'text' : 'reasoning',
-          text: event.content.text,
-          message: event.messageId,
-        })
-      ) {
-        queue.destroy(problem('error.backlog'))
-        bridge.service.cancel(row)
-      }
-    } else if (
+      if (kind === 'agent_message_chunk' && event.content.text.trim())
+        hadText = true
+      bridge.db.recordActivity(row.id, event, seq, { session, turn })
+      trailing.push({
+        type: kind === 'agent_message_chunk' ? 'text' : 'reasoning',
+        text: event.content.text,
+        message: event.messageId,
+        seq,
+      })
+      return
+    }
+    if (
       [
         'tool_call',
         'tool_call_update',
@@ -102,11 +99,25 @@ export async function* streamStep(
       ].includes(kind)
     ) {
       bridge.db.recordActivity(row.id, event, seq, { session, turn })
+      if (kind === 'tool_call' || kind === 'tool_call_update') {
+        if (!seenTools.has(event.toolCallId)) {
+          seenTools.add(event.toolCallId)
+          trailing = []
+        }
+      } else if (
+        kind === 'plan' ||
+        kind === 'plan_update' ||
+        kind === 'compaction_update' ||
+        kind === 'session_message' ||
+        kind === 'agent_message_chunk' ||
+        kind === 'agent_thought_chunk'
+      ) {
+        trailing = []
+      }
     }
   }
   const cancel = () => {
     bridge.service.cancel(row)
-    queue.destroy()
   }
   signal.addEventListener('abort', cancel, { once: true })
   let task: Promise<Answer> | undefined
@@ -122,20 +133,20 @@ export async function* streamStep(
       publish,
       request?.requestId,
     )
-    task.then(
-      () => {
-        done = true
-        queue.push(null)
-      },
-      (err: Error) => {
-        done = true
-        queue.destroy(err)
-      },
-    )
+    const result = await task
+    done = true
+    signal.throwIfAborted()
+    if (trailing.length) {
+      bridge.db.trimTurnActivity(
+        session,
+        turn,
+        trailing.map((part) => part.seq),
+      )
+    }
     let index = -1,
       block: Block | undefined,
       message: string | null | undefined
-    for await (const part of queue as AsyncIterable<Chunk>) {
+    for (const part of trailing) {
       signal.throwIfAborted()
       if (block?.type !== part.type || message !== part.message) {
         if (block) yield { type: 'block-end', index, block }
@@ -150,10 +161,11 @@ export async function* streamStep(
         text: part.text,
       }
     }
-    signal.throwIfAborted()
-    const result = await task
     if (block) yield { type: 'block-end', index, block }
-    if (!block || block.type === 'reasoning') {
+    if (
+      (!block || block.type === 'reasoning') &&
+      (!hadText || result.stopReason !== 'end_turn')
+    ) {
       const text =
         result.stopReason === 'end_turn'
           ? formatMessage('error.turnEnd', {}, bridge.locale(session))
@@ -174,7 +186,6 @@ export async function* streamStep(
     if (codeOf(e) === -32000) throw problem('error.signInAgain')
     throw e
   } finally {
-    queue.destroy()
     signal.removeEventListener('abort', cancel)
     if (task && !done) cancel()
   }

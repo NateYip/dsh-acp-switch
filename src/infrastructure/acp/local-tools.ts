@@ -29,7 +29,7 @@ export class LocalTools {
   constructor(
     private link: Pick<
       Link,
-      'cwd' | 'children' | 'accepts' | 'questions' | 'update'
+      'cwd' | 'children' | 'accepts' | 'questions' | 'update' | 'touch'
     >,
   ) {}
   private async approve(p: LocalRequest, signal: AbortSignal) {
@@ -38,7 +38,10 @@ export class LocalTools {
       ('path' in p ? !isAbsolute(p.path) : p.cwd && !isAbsolute(p.cwd))
     )
       throw RequestError.invalidParams()
-    const result = await this.link.questions.ask('local', p, signal)
+    this.link.touch(p.sessionId)
+    const result = await this.link.questions
+      .ask('local', p, signal)
+      .finally(() => this.link.touch(p.sessionId))
     check(
       result.action === 'accept' &&
         !signal.aborted &&

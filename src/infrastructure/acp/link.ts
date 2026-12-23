@@ -16,6 +16,7 @@ import pkg from '../../../package.json' with { type: 'json' }
 
 type LiveSession = ActiveConfig & {
   publish?: Publish
+  onActivity?: () => void
   collect?: string[]
   notices: LiveNotice[]
 }
@@ -198,16 +199,22 @@ export class Link {
       .onRequest('session/request_permission', ({ params, signal }) => {
         if (!this.accepts(params.sessionId, true))
           return { outcome: { outcome: 'cancelled' as const } }
-        return this.questions.ask('permission', params, signal)
+        this.touch(params.sessionId)
+        return this.questions
+          .ask('permission', params, signal)
+          .finally(() => this.touch(params.sessionId))
       })
       .onRequest('elicitation/create', ({ params, signal }) => {
-        if (
-          'sessionId' in params &&
-          typeof params.sessionId === 'string' &&
-          !this.accepts(params.sessionId, true)
-        )
+        const sid =
+          'sessionId' in params && typeof params.sessionId === 'string'
+            ? params.sessionId
+            : undefined
+        if (sid && !this.accepts(sid, true))
           return { action: 'cancel' as const }
-        return this.questions.ask('elicitation', params, signal)
+        this.touch(sid)
+        return this.questions
+          .ask('elicitation', params, signal)
+          .finally(() => this.touch(sid))
       })
     const caps: acp.ClientCapabilities = {
       elicitation: { form: {}, url: {} },
@@ -265,14 +272,29 @@ export class Link {
   request<K extends acp.AgentRequestMethod>(
     method: K,
     params: acp.AgentRequestParamsByMethod[K],
-    ms = 300000,
+    ms: number | null = 300000,
     signal?: AbortSignal,
   ): Promise<acp.AgentRequestResponsesByMethod[K]> {
+    const limit =
+      ms != null && Number.isFinite(ms) && ms > 0
+        ? AbortSignal.timeout(ms)
+        : undefined
+    const cancellationSignal =
+      signal && limit ? AbortSignal.any([signal, limit]) : (signal ?? limit)
     return this.conn.agent.request(method, params, {
-      cancellationSignal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(ms)])
-        : AbortSignal.timeout(ms),
+      ...(cancellationSignal ? { cancellationSignal } : {}),
       stopWaitingOnCancel: true,
+    })
+  }
+  touch(sid?: string) {
+    if (!sid) return
+    const root = this.children.root(sid) ?? sid
+    this.sessions.get(root)?.onActivity?.()
+  }
+  hasPendingQuestion(root: string) {
+    return this.questions.items().some((q) => {
+      const sid = q.params.sessionId
+      return !!sid && (this.children.root(sid) ?? sid) === root
     })
   }
   async configure(
@@ -362,6 +384,7 @@ export class Link {
     const root = child?.root ?? sid
     if (this.detached.has(root) || this.children.known(root)) return
     const session = this.sessions.get(root)
+    session?.onActivity?.()
     let replay = this.replay.get(root) ?? this.early.get(root)
     if (!session && !replay) {
       if (!this.creating || this.early.size >= this.creating) return

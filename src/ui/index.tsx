@@ -59,7 +59,7 @@ export const inject = [
 function ChatActivity({ bus, node, openFile }: ChatNodeProps) {
   const { turn, closed } = node.data
   useEffect(() => {
-    if (!closed) void bus.refresh()
+    void bus.refresh()
   }, [bus, turn, closed])
   const events = useTurnEvents(bus, turn, closed)
   return events.length ? (

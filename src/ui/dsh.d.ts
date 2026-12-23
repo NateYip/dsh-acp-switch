@@ -88,7 +88,8 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
       code: { copyLabel: string; copiedLabel: string }
       footnotes: string
     }
-    variant: string
+    variant?: string
+    streaming?: boolean
     omitHtml: boolean
   }>
   export function writeClipboard(text: string): Promise<boolean>

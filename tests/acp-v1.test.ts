@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { Service } from '../src/core/service.js'
+import { TurnManager } from '../src/core/turn-manager.js'
 import { NativeBridge } from '../src/host/bridge.js'
 import { fixture, fakeHost } from './fixture.js'
 import { streamStep } from '../src/host/stream-adapter.js'
@@ -19,7 +20,15 @@ import {
   createApprovalPublisher,
   selectAcpQuestion,
 } from '../src/ui/adapters/composer-approval.js'
-import type { Channel, PendingInteraction, State, UiContext } from '../src/ui/types.js'
+import type {
+  Channel,
+  ConversationMatch,
+  PendingInteraction,
+  State,
+  UiContext,
+} from '../src/ui/types.js'
+import type { Storage } from '../src/infrastructure/storage/index.js'
+import type { Link } from '../src/infrastructure/acp/link.js'
 import type { StoredEvent, VisibleQuestion } from '../src/shared/events.js'
 import {
   canLogin,
@@ -436,18 +445,42 @@ test('chat activity node anchors live tools at step/start and transitions cleanl
     matches: [step1],
   })!
   assert.equal(liveNode.kind, ACP_ACTIVITY_KIND)
-  assert.equal(liveNode.anchorSeq, 12.01)
+  // Before any assistant event arrives, keep the live tool row after user/message (e.g. seq 13).
+  assert.ok(liveNode.anchorSeq > 13)
   assert.equal(liveNode.groupTree, 'turn')
   assert.deepEqual(liveNode.data, { turn: 3, closed: false })
 
+  const liveChunk: ConversationMatch = {
+    event: { type: 'assistant/live-chunk', seq: 13.5, data: { turn: 3, step: 1 } },
+    location: step1.location,
+  }
   state = acpActivityDefinition.update(
-    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, step2] },
+    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk] },
+    liveChunk,
+  )
+  const streamingNode = acpActivityDefinition.buildViewNode({
+    key: 'acp-activity:3',
+    id: '3',
+    state,
+    start: step1,
+    matches: [step1, liveChunk],
+  })!
+  assert.equal(streamingNode.anchorSeq, 13.45)
+
+  const assistantMsg: ConversationMatch = {
+    event: { type: 'assistant/message', seq: 14, data: { turn: 3, step: 1 } },
+    location: step1.location,
+  }
+  state = acpActivityDefinition.update(
+    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk, assistantMsg] },
+    assistantMsg,
+  )
+  state = acpActivityDefinition.update(
+    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk, assistantMsg, step2] },
     step2,
   )
-  assert.equal(state.anchorSeq, 12.01)
-
   state = acpActivityDefinition.update(
-    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, step2, end] },
+    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk, assistantMsg, step2, end] },
     end,
   )
   const closedNode = acpActivityDefinition.buildViewNode({
@@ -455,10 +488,29 @@ test('chat activity node anchors live tools at step/start and transitions cleanl
     id: '3',
     state,
     start: step1,
-    matches: [step1, step2, end],
+    matches: [step1, liveChunk, assistantMsg, step2, end],
   })!
-  assert.equal(closedNode.anchorSeq, 12.01)
+  // Strictly after user/message (13) and turn-process (13.9), before assistant/message (14).
+  assert.equal(closedNode.anchorSeq, 13.95)
   assert.deepEqual(closedNode.data, { turn: 3, closed: true })
+
+  // A cancelled/error turn without assistant output anchors just before turn/end (after user/message).
+  const emptyStart = acpActivityDefinition.start(
+    { key: 'acp-activity:4', id: '4', start: step1, matches: [step1] },
+    step1,
+  )
+  const emptyEnd = acpActivityDefinition.update(
+    { key: 'acp-activity:4', id: '4', state: emptyStart, start: step1, matches: [step1, end] },
+    end,
+  )
+  const emptyNode = acpActivityDefinition.buildViewNode({
+    key: 'acp-activity:4',
+    id: '4',
+    state: emptyEnd,
+    start: step1,
+    matches: [step1, end],
+  })!
+  assert.equal(emptyNode.anchorSeq, 17.95)
 })
 
 test('composer approval publisher mirrors live questions and yields while the settings modal is open', () => {
@@ -516,6 +568,271 @@ test('composer approval publisher mirrors live questions and yields while the se
 
   stop()
   assert.equal(published.length, 0)
+})
+
+test('turn manager idle watchdog resets on activity, pauses during pending approval, and times out on silence', async () => {
+  const row = {
+    id: 'chat-1',
+    agent: 'cursor',
+    cwd: '/tmp',
+    sid: 'sid-1',
+    title: 'Test',
+  }
+  const db = {
+    get: () => row,
+    append: () => 1,
+    draft: () => {},
+    setTitle: () => {},
+    touch: () => {},
+  } as unknown as Storage
+
+  const makeLink = (opts: {
+    hasPending?: () => boolean
+    onPrompt: (
+      session: { onActivity?: () => void; collect?: string[] },
+      signal?: AbortSignal,
+    ) => Promise<{ stopReason: 'end_turn' }>
+  }) => {
+    const session: { onActivity?: () => void; collect?: string[]; notices: [] } = {
+      notices: [],
+    }
+    const link = {
+      caps: { promptCapabilities: {} },
+      sessions: new Map([[row.sid, session]]),
+      questions: { cancel: () => {} },
+      tools: { close: () => {} },
+      conn: { agent: { notify: async () => {} } },
+      isolate: () => {},
+      open: async () => {},
+      hasPendingQuestion: () => opts.hasPending?.() ?? false,
+      request: async (
+        _method: string,
+        _params: unknown,
+        ms: number | null,
+        signal?: AbortSignal,
+      ) => {
+        assert.equal(ms, null)
+        return opts.onPrompt(session, signal)
+      },
+    }
+    ;(link as unknown as { ready: Promise<typeof link> }).ready = Promise.resolve(link)
+    return link as unknown as Link
+  }
+
+  // 1. Live activity pulses keep a turn alive well beyond a single idle window.
+  const activeManager = new TurnManager(
+    db,
+    () =>
+      makeLink({
+        onPrompt: async (session) => {
+          for (let i = 0; i < 4; i++) {
+            await delay(30)
+            session.onActivity?.()
+          }
+          session.collect?.push('ok')
+          return { stopReason: 'end_turn' }
+        },
+      }),
+  )
+  const active = await activeManager.prompt(row.id, { text: 'work' }, false, 60)
+  assert.equal(active.answer, 'ok')
+
+  // 2. Waiting for a pending approval pauses timeout until the user responds.
+  let waiting = true
+  const approvalManager = new TurnManager(
+    db,
+    () =>
+      makeLink({
+        hasPending: () => waiting,
+        onPrompt: async (session) => {
+          await delay(140)
+          waiting = false
+          session.onActivity?.()
+          session.collect?.push('approved')
+          return { stopReason: 'end_turn' }
+        },
+      }),
+  )
+  const approved = await approvalManager.prompt(row.id, { text: 'approve' }, false, 50)
+  assert.equal(approved.answer, 'approved')
+
+  // 3. Complete silence with no pending question still rejects with error.timeout.
+  let cancelled = false
+  const silentManager = new TurnManager(
+    db,
+    () =>
+      makeLink({
+        onPrompt: (_session, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => {
+              cancelled = true
+              reject(new Error('aborted'))
+            })
+          }),
+      }),
+  )
+  await assert.rejects(
+    silentManager.prompt(row.id, { text: 'hang' }, false, 45),
+    (e: { key?: string }) => e.key === 'error.timeout',
+  )
+  assert.equal(cancelled, false)
+})
+
+test('interleaved text and tool turns keep pre-tool commentary in timeline and hand off only the final answer', async (t) => {
+  const { s, row } = await fixture(t)
+  // Drive streamStep with a synthetic multi-segment prompt:
+  // Text1 -> Tool1 -> Text2 -> Tool2 -> Text3 -> usage_update -> end_turn
+  const customService = Object.create(s) as Service
+  Object.defineProperty(customService, 'prompt', {
+    configurable: true,
+    value: async (
+      _id: string,
+      _input: unknown,
+      _gw: boolean,
+      _timeout: number,
+      publish?: (event: Parameters<Service['db']['append']>[1], seq: number) => void,
+    ) => {
+      const emit = (event: Parameters<Service['db']['append']>[1]) => {
+        const seq = s.db.append(row.id, event)
+        publish?.(event, seq)
+      }
+      emit({
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'm1',
+        content: { type: 'text', text: 'Checking files first.' },
+      })
+      emit({
+        sessionUpdate: 'tool_call',
+        toolCallId: 't1',
+        kind: 'read',
+        title: 'Read a.ts',
+        status: 'in_progress',
+      })
+      emit({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 't1',
+        status: 'completed',
+      })
+      emit({
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'm1',
+        content: { type: 'text', text: 'Now editing a.ts.' },
+      })
+      emit({
+        sessionUpdate: 'tool_call',
+        toolCallId: 't2',
+        kind: 'edit',
+        title: 'Edit a.ts',
+        status: 'in_progress',
+      })
+      emit({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 't2',
+        status: 'completed',
+      })
+      emit({
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'm1',
+        content: { type: 'text', text: 'All ' },
+      })
+      emit({
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'm1',
+        content: { type: 'text', text: 'done!' },
+      })
+      emit({
+        sessionUpdate: 'usage_update',
+        used: 120,
+        size: 1000,
+      })
+      return {
+        answer: 'Checking files first.Now editing a.ts.All done!',
+        conversationId: row.id,
+        requestId: 'r1',
+        stopReason: 'end_turn',
+      }
+    },
+  })
+  const bridge = new NativeBridge(
+    fakeHost({ llm: { registerAdapter() {} }, on() {} }),
+    customService,
+  )
+  const events: unknown[] = []
+  for await (const ev of streamStep(bridge, 'sess-b2', {
+    row: { ...row, session: 'sess-b2', previous: null },
+    turn: 11,
+    signal: new AbortController().signal,
+    input: [{ source: { kind: 'user' }, content: [{ type: 'text', text: 'fix it' }] }],
+  })) {
+    events.push(ev)
+  }
+  // Native assistant-step receives ONLY the final trailing reply after the last tool.
+  assert.deepEqual(
+    events.map((e) => (e as { type: string }).type),
+    ['block-start', 'text-delta', 'text-delta', 'block-end', 'finish'],
+  )
+  assert.deepEqual(events[3], {
+    type: 'block-end',
+    index: 0,
+    block: { type: 'text', text: 'All done!' },
+  })
+  // Turn activity retains the exact interleaved pre-tool timeline without duplicating "All done!".
+  const details = s.db.details('sess-b2', 11)
+  const { items } = project(details)
+  assert.deepEqual(
+    items.map((i) =>
+      i.sessionUpdate === 'agent_message_chunk'
+        ? ['text', i.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('')]
+        : [i.sessionUpdate, 'title' in i ? i.title : undefined],
+    ),
+    [
+      ['text', 'Checking files first.'],
+      ['tool_call_update', 'Read a.ts'],
+      ['text', 'Now editing a.ts.'],
+      ['tool_call_update', 'Edit a.ts'],
+      ['usage_update', undefined],
+    ],
+  )
+
+  // Pure-text turn with no tools trims turn_events completely after handing off to native assistant-step.
+  Object.defineProperty(customService, 'prompt', {
+    configurable: true,
+    value: async (
+      _id: string,
+      _input: unknown,
+      _gw: boolean,
+      _timeout: number,
+      publish?: (event: Parameters<Service['db']['append']>[1], seq: number) => void,
+    ) => {
+      const ev = {
+        sessionUpdate: 'agent_message_chunk' as const,
+        content: { type: 'text' as const, text: 'Just text.' },
+      }
+      const seq = s.db.append(row.id, ev)
+      publish?.(ev, seq)
+      return {
+        answer: 'Just text.',
+        conversationId: row.id,
+        requestId: 'r2',
+        stopReason: 'end_turn',
+      }
+    },
+  })
+  const plain: unknown[] = []
+  for await (const ev of streamStep(bridge, 'sess-b2', {
+    row: { ...row, session: 'sess-b2', previous: null },
+    turn: 12,
+    signal: new AbortController().signal,
+    input: [{ source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] }],
+  })) {
+    plain.push(ev)
+  }
+  assert.deepEqual(plain[2], {
+    type: 'block-end',
+    index: 0,
+    block: { type: 'text', text: 'Just text.' },
+  })
+  assert.deepEqual(s.db.details('sess-b2', 12), [])
 })
 
 test('terminal authentication uses the original argv, private IO, cancellation and successful reinitialization', async (t) => {

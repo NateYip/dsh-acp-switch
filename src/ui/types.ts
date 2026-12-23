@@ -156,7 +156,11 @@ export type ActivityNodeData = {
 export type ConversationLocation =
   | {
       readonly kind: 'turn' | 'step'
-      readonly turn: { readonly turn: number; readonly status: 'open' | 'closed' }
+      readonly turn: {
+        readonly turn: number
+        readonly status: 'open' | 'closed' | 'unknown'
+        readonly end?: { readonly seq: number }
+      }
     }
   | { readonly kind: 'session' | 'unresolved' }
 export type SessionEventLike = {
