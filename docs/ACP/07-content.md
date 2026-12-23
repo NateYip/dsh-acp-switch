@@ -1,19 +1,215 @@
-> ## Documentation Index
->
-> Fetch the complete documentation index at: https://agentclientprotocol.com/llms.txt
-> Use this file to discover all available pages before exploring further.
+> [ACP v1 index](README.md) · [Original page](https://agentclientprotocol.com/protocol/v1/content) · Links adapted for local reading.
 
 # Content
 
 > Understanding content blocks in the Agent Client Protocol
 
-Content blocks represent displayable information that flows through the Agent Client Protocol. They provide a structured way to handle various types of user-facing content—whether it's text from language models, images for analysis, or embedded resources for context.
+A content block is one piece of user-facing content: text, an image, audio, a link to a resource, or an embedded resource.
 
 Content blocks appear in:
 
-- User prompts sent via [`session/prompt`](/protocol/v1/prompt-turn#1-user-message)
-- Language model output streamed through [`session/update`](/protocol/v1/prompt-turn#3-agent-reports-output) notifications
-- Progress updates and results from [tool calls](/protocol/v1/tool-calls)
+* User prompts sent via [`session/prompt`](06-prompt-turn.md#1-user-message)
+* Language model output streamed through [`session/update`](06-prompt-turn.md#3-agent-reports-output) notifications
+* Progress updates and results from [tool calls](08-tool-call.md)
+
+## Content types
+
+Content from the Agent is untrusted. See [Rendering Agent Content](22-security.md#rendering-agent-content) and [URIs and Remote Resources](22-security.md#uris-and-remote-resources).
+
+ACP's `ContentBlock` is compatible with, and a superset of, the [Model Context Protocol (MCP) 2025-06-18 `ContentBlock`](https://modelcontextprotocol.io/specification/2025-06-18/schema#contentblock), so Agents can forward content from MCP tool outputs unchanged. ACP adds an optional `uri` on image content.
+
+### Text content
+
+Text may be plain text or Markdown. Clients **SHOULD** render it as Markdown. See [Rendering Agent Content](22-security.md#rendering-agent-content) for raw HTML.
+
+```json theme={null}
+{
+  "type": "text",
+  "text": "What's the weather like today?"
+}
+```
+
+All Agents **MUST** support text content blocks when included in prompts.
+
+**text** `string` *required*
+
+The text content to display
+
+**annotations** `Annotations`
+
+Optional metadata about how the content should be used or displayed. [Learn
+more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
+
+### Image content&#x20;
+
+Images can be included for visual context or analysis.
+
+```json theme={null}
+{
+  "type": "image",
+  "mimeType": "image/png",
+  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB..."
+}
+```
+
+&#x20;Requires the `image` [prompt
+capability](01-initialization.md#prompt-capabilities) when included in
+prompts.
+
+**data** `string` *required*
+
+Base64-encoded image data
+
+**mimeType** `string` *required*
+
+The MIME type of the image (e.g., "image/png", "image/jpeg")
+
+**uri** `string`
+
+Optional URI reference for the image source
+
+**annotations** `Annotations`
+
+Optional metadata about how the content should be used or displayed. [Learn
+more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
+
+### Audio content&#x20;
+
+Audio data for transcription or analysis.
+
+```json theme={null}
+{
+  "type": "audio",
+  "mimeType": "audio/wav",
+  "data": "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAAB..."
+}
+```
+
+&#x20;Requires the `audio` [prompt
+capability](01-initialization.md#prompt-capabilities) when included in
+prompts.
+
+**data** `string` *required*
+
+Base64-encoded audio data
+
+**mimeType** `string` *required*
+
+The MIME type of the audio (e.g., "audio/wav", "audio/mp3")
+
+**annotations** `Annotations`
+
+Optional metadata about how the content should be used or displayed. [Learn
+more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
+
+### Embedded resource&#x20;
+
+Complete resource contents embedded directly in the message.
+
+```json theme={null}
+{
+  "type": "resource",
+  "resource": {
+    "uri": "file:///home/user/script.py",
+    "mimeType": "text/x-python",
+    "text": "def hello():\n    print('Hello, world!')"
+  }
+}
+```
+
+This is the preferred way to include context in prompts, such as when using @-mentions to reference files or other resources.
+
+By embedding the content directly in the request, Clients can include context from sources that the Agent may not have direct access to.
+
+&#x20;Requires the `embeddedContext` [prompt
+capability](01-initialization.md#prompt-capabilities) when included in
+prompts.
+
+**resource** `EmbeddedResourceResource` *required*
+
+The embedded resource contents, which can be either:
+
+**Text Resource**
+
+**uri** `string` *required*
+
+The URI identifying the resource
+
+**text** `string` *required*
+
+The text content of the resource
+
+**mimeType** `string`
+
+Optional MIME type of the text content
+
+**Blob Resource**
+
+**uri** `string` *required*
+
+The URI identifying the resource
+
+**blob** `string` *required*
+
+Base64-encoded binary data
+
+**mimeType** `string`
+
+Optional MIME type of the blob
+
+**annotations** `Annotations`
+
+Optional metadata about how the content should be used or displayed. [Learn
+more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
+
+### Resource link
+
+References to resources that the Agent can access.
+
+All Agents **MUST** support resource links when included in prompts.
+
+```json theme={null}
+{
+  "type": "resource_link",
+  "uri": "file:///home/user/document.pdf",
+  "name": "document.pdf",
+  "mimeType": "application/pdf",
+  "size": 1024000
+}
+```
+
+**uri** `string` *required*
+
+The URI of the resource
+
+**name** `string` *required*
+
+A human-readable name for the resource
+
+**mimeType** `string`
+
+The MIME type of the resource
+
+**title** `string`
+
+Optional display title for the resource
+
+**description** `string`
+
+Optional description of the resource contents
+
+**size** `integer`
+
+Optional size of the resource in bytes
+
+**annotations** `Annotations`
+
+Optional metadata about how the content should be used or displayed. [Learn
+more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
+
+---
+
+> **Local note** — The following section describes Eko and is separate from the ACP specification.
 
 ## Eko Implementation
 
@@ -41,198 +237,3 @@ Prompt editor behavior:
 - `@` path completion behaves like a shell path prompt. Relative paths start from the current conversation working directory, `../` can browse parent directories, and absolute paths are supported. Completion only lists file metadata; content is read after the user selects a file or sends the prompt.
 - Prompt text and attachment references are converted in editor order. Text before, between, and after references becomes separate `text` blocks, so the ACP prompt preserves the user's intended flow instead of sending a single text body followed by all attachments.
 - Unsent drafts are persisted per conversation as Markdown plus attachment metadata. Large Base64 payloads for images, audio, and binary resources are not stored; local files are read again when the prompt is sent.
-
-## Content Types
-
-The Agent Client Protocol uses the same `ContentBlock` structure as the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/specification/2025-06-18/schema#contentblock).
-
-This design choice enables Agents to seamlessly forward content from MCP tool outputs without transformation.
-
-### Text Content
-
-Plain text messages form the foundation of most interactions.
-
-```json theme={null}
-{
-  "type": "text",
-  "text": "What's the weather like today?"
-}
-```
-
-All Agents **MUST** support text content blocks when included in prompts.
-
-<ParamField path="text" type="string" required>
-  The text content to display
-</ParamField>
-
-<ParamField path="annotations" type="Annotations">
-  Optional metadata about how the content should be used or displayed. [Learn
-  more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
-</ParamField>
-
-### Image Content <Icon icon="asterisk" size="14" />
-
-Images can be included for visual context or analysis.
-
-```json theme={null}
-{
-  "type": "image",
-  "mimeType": "image/png",
-  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB..."
-}
-```
-
-<Icon icon="asterisk" size="14" /> Requires the `image` [prompt
-capability](/protocol/v1/initialization#prompt-capabilities) when included in
-prompts.
-
-<ParamField path="data" type="string" required>
-  Base64-encoded image data
-</ParamField>
-
-<ParamField path="mimeType" type="string" required>
-  The MIME type of the image (e.g., "image/png", "image/jpeg")
-</ParamField>
-
-<ParamField path="uri" type="string">
-  Optional URI reference for the image source
-</ParamField>
-
-<ParamField path="annotations" type="Annotations">
-  Optional metadata about how the content should be used or displayed. [Learn
-  more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
-</ParamField>
-
-### Audio Content <Icon icon="asterisk" size="14" />
-
-Audio data for transcription or analysis.
-
-```json theme={null}
-{
-  "type": "audio",
-  "mimeType": "audio/wav",
-  "data": "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAAB..."
-}
-```
-
-<Icon icon="asterisk" size="14" /> Requires the `audio` [prompt
-capability](/protocol/v1/initialization#prompt-capabilities) when included in
-prompts.
-
-<ParamField path="data" type="string" required>
-  Base64-encoded audio data
-</ParamField>
-
-<ParamField path="mimeType" type="string" required>
-  The MIME type of the audio (e.g., "audio/wav", "audio/mp3")
-</ParamField>
-
-<ParamField path="annotations" type="Annotations">
-  Optional metadata about how the content should be used or displayed. [Learn
-  more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
-</ParamField>
-
-### Embedded Resource <Icon icon="asterisk" size="14" />
-
-Complete resource contents embedded directly in the message.
-
-```json theme={null}
-{
-  "type": "resource",
-  "resource": {
-    "uri": "file:///home/user/script.py",
-    "mimeType": "text/x-python",
-    "text": "def hello():\n    print('Hello, world!')"
-  }
-}
-```
-
-This is the preferred way to include context in prompts, such as when using @-mentions to reference files or other resources.
-
-By embedding the content directly in the request, Clients can include context from sources that the Agent may not have direct access to.
-
-<Icon icon="asterisk" size="14" /> Requires the `embeddedContext` [prompt
-capability](/protocol/v1/initialization#prompt-capabilities) when included in
-prompts.
-
-<ParamField path="resource" type="EmbeddedResourceResource" required>
-  The embedded resource contents, which can be either:
-
-  <Expandable title="Text Resource">
-    <ParamField path="uri" type="string" required>
-      The URI identifying the resource
-    </ParamField>
-
-    <ParamField path="text" type="string" required>
-      The text content of the resource
-    </ParamField>
-
-    <ParamField path="mimeType" type="string">
-      Optional MIME type of the text content
-    </ParamField>
-
-  </Expandable>
-
-  <Expandable title="Blob Resource">
-    <ParamField path="uri" type="string" required>
-      The URI identifying the resource
-    </ParamField>
-
-    <ParamField path="blob" type="string" required>
-      Base64-encoded binary data
-    </ParamField>
-
-    <ParamField path="mimeType" type="string">
-      Optional MIME type of the blob
-    </ParamField>
-
-  </Expandable>
-</ParamField>
-
-<ParamField path="annotations" type="Annotations">
-  Optional metadata about how the content should be used or displayed. [Learn
-  more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
-</ParamField>
-
-### Resource Link
-
-References to resources that the Agent can access.
-
-```json theme={null}
-{
-  "type": "resource_link",
-  "uri": "file:///home/user/document.pdf",
-  "name": "document.pdf",
-  "mimeType": "application/pdf",
-  "size": 1024000
-}
-```
-
-<ParamField path="uri" type="string" required>
-  The URI of the resource
-</ParamField>
-
-<ParamField path="name" type="string" required>
-  A human-readable name for the resource
-</ParamField>
-
-<ParamField path="mimeType" type="string">
-  The MIME type of the resource
-</ParamField>
-
-<ParamField path="title" type="string">
-  Optional display title for the resource
-</ParamField>
-
-<ParamField path="description" type="string">
-  Optional description of the resource contents
-</ParamField>
-
-<ParamField path="size" type="integer">
-  Optional size of the resource in bytes
-</ParamField>
-
-<ParamField path="annotations" type="Annotations">
-  Optional metadata about how the content should be used or displayed. [Learn
-  more](https://modelcontextprotocol.io/specification/2025-06-18/server/resources#annotations).
-</ParamField>

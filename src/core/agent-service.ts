@@ -1,4 +1,5 @@
 import { Link } from '../infrastructure/acp/link.js'
+import type { TerminalProvider } from '../infrastructure/acp/terminal-login.js'
 import type { Storage } from '../infrastructure/storage/index.js'
 import type { TurnManager } from './turn-manager.js'
 import type { Call } from '../shared/contracts.js'
@@ -6,7 +7,10 @@ import { check } from '../shared/check.js'
 
 export class AgentService {
   readonly links = new Map<string, Link>()
-  constructor(private db: Storage) {}
+  constructor(
+    private db: Storage,
+    private terminals?: TerminalProvider,
+  ) {}
   link(agent: string, cwd: string, create?: true): Link
   link(
     agent: string | null | undefined,
@@ -16,10 +20,16 @@ export class AgentService {
   link(agent?: string | null, cwd?: string, create = true) {
     const key = JSON.stringify([agent, cwd])
     if (create && !this.links.has(key)) {
-      check(cwd, '缺少工作目录')
-      const l = new Link(this.db, this.db.agent(agent), cwd, () => {
-        if (this.links.get(key) === l) this.links.delete(key)
-      })
+      check(cwd, 'error.missingCwd')
+      const l = new Link(
+        this.db,
+        this.db.agent(agent),
+        cwd,
+        () => {
+          if (this.links.get(key) === l) this.links.delete(key)
+        },
+        this.terminals,
+      )
       this.links.set(key, l)
     }
     return this.links.get(key)
@@ -30,9 +40,8 @@ export class AgentService {
   ) {
     const a = this.db.agent(p.agent)
     const related = this.db.list().filter((c) => c.agent === a.id)
-    check(!related.some((c) => turns.busy.has(c.id)), '请先停止进行中的任务')
-    if (method === 'removeAgent')
-      check(!related.length, '请先移除此 Agent 的本地会话')
+    check(!related.some((c) => turns.busy.has(c.id)), 'error.stopRunning')
+    if (method === 'removeAgent') check(!related.length, 'error.removeChats')
     let updated
     if (method === 'editAgent') {
       const same =

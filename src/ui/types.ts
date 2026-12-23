@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { LocaleService, DisplayText } from './locales/index.js'
 import type { AgentInput } from '../shared/schemas.js'
 import type { Method, Params, Results, RpcResult } from '../shared/contracts.js'
 import type { Menu, Chat, FileItem } from '../shared/events.js'
@@ -12,13 +13,18 @@ export type State = Partial<Menu> &
     page?: View | null
     manage?: boolean
     managed?: string | null
-    error?: string | null
-    message?: string | null
+    error?: DisplayText | null
+    message?: DisplayText | null
     offline?: boolean
     pending?: boolean
     operation?: Action | null
     params: FormDefaults
     follow?: boolean
+    preferences?: {
+      follow?: boolean
+      showChildren?: boolean
+      showUsage?: boolean
+    }
     modelFallback?: boolean
   }
 export type Action = Method | 'adopt'
@@ -34,6 +40,7 @@ export type Run = <K extends Action>(
 ) => Promise<RpcResult<Outputs[K]>>
 export type Listener = () => void
 export interface Channel {
+  readonly openSettings?: () => void
   get(): State
   update(changes: Partial<State>): void
   show(page: View | null, managed?: string | null, params?: FormDefaults): void
@@ -142,18 +149,90 @@ export interface Directory {
 }
 export type Block = { reason: string }
 export type OpenFile = (path: string, options?: { line: number }) => void
-export type TailProps = {
+export type ActivityNodeData = {
+  readonly turn: number
+  readonly closed: boolean
+}
+export type ConversationLocation =
+  | {
+      readonly kind: 'turn' | 'step'
+      readonly turn: { readonly turn: number; readonly status: 'open' | 'closed' }
+    }
+  | { readonly kind: 'session' | 'unresolved' }
+export type SessionEventLike = {
+  readonly type: string
+  readonly seq: number
+  readonly data?: Record<string, unknown>
+}
+export type ConversationMatch = {
+  readonly event: SessionEventLike
+  readonly location: ConversationLocation
+}
+export type ConversationNodeContext<State = unknown> = {
+  readonly key: string
+  readonly id: string
+  readonly state?: State
+  readonly start?: ConversationMatch
+  readonly matches: readonly ConversationMatch[]
+}
+export type ConversationNodeDefinition<State = unknown> = {
+  readonly kind: string
+  readonly target: 'chat'
+  match(event: SessionEventLike): { readonly id: string; readonly role: 'start' | 'update' } | null
+  start(context: ConversationNodeContext<State>, match: ConversationMatch): State
+  update(
+    context: ConversationNodeContext<State> & { readonly state: State },
+    match: ConversationMatch,
+  ): State
+  buildViewNode(context: ConversationNodeContext<State>): {
+    readonly key: string
+    readonly kind: string
+    readonly id: string
+    readonly target: 'chat'
+    readonly anchorSeq: number
+    readonly location: ConversationLocation
+    readonly visibility: 'visible' | 'hidden'
+    readonly groupTree?: 'exchange' | 'input' | 'turn' | 'process'
+    readonly data: unknown
+  } | null
+}
+export type ChatNodeProps = {
   bus: Channel
-  turn: { turn: number; end?: unknown }
   session: string
+  node: { readonly data: ActivityNodeData }
   openFile?: OpenFile
+}
+export type PendingInteraction = {
+  readonly key: string
+  readonly kind: string
+  readonly sessionId: string
+}
+export type AcpPendingInteraction = PendingInteraction & {
+  readonly kind: 'acp-question'
+  readonly bus: Channel
+}
+export type ComposerProps = {
+  matched: AcpPendingInteraction
+  renderFactorySlot?: import('./adapters/approval.js').RenderApproval
 }
 export type FileReference = FileItem & { session: string }
 export interface UiContext {
+  get?(name: 'pluginNavigation'): { openBundle(name: string): void } | undefined
+  locale: LocaleService
   modelDirectories: { directoryFor(session: string): Directory }
   sessions: {
     list: { getSnapshot(): { byId: Record<string, { cwd?: string }> } }
     binding(session: string): { ctx: unknown }
+  }
+  uiConversation?: {
+    events: {
+      register<State>(definition: ConversationNodeDefinition<State>): Listener
+    }
+  }
+  uiSession?: {
+    registerPendingInteraction<T extends PendingInteraction>(
+      precedence: (interaction: T) => number,
+    ): (interaction: T, delegate?: () => unknown) => Listener
   }
   conversation: {
     input: { for(ctx: unknown): Editor }
@@ -188,14 +267,18 @@ export interface UiContext {
   }
   slots: {
     inject(name: string, fn: () => Listener): void
-    register(
+    register<P = Record<string, unknown>>(
       options: {
         name: string
-        id: string
-        order: number
-        inject(session: string): { bus: Channel; session?: string }
+        id?: string
+        key?: string
+        locale: string
+        order?: number
+        priority?: number
+        select?: (props: { pendingInteraction?: PendingInteraction | null }) => unknown
+        inject?: (session: string) => Record<string, unknown>
       },
-      component: ComponentType<TailProps>,
+      component: ComponentType<P>,
     ): Listener
   }
 }

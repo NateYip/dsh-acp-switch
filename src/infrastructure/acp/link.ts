@@ -4,6 +4,8 @@ import type { Storage } from '../storage/index.js'
 import type { Agent } from '../../shared/schemas.js'
 import type {
   Event,
+  LiveNotice,
+  Question,
   ActiveConfig,
   Chat,
   Publish,
@@ -12,8 +14,16 @@ import type {
 import type { Payload } from '../../shared/contracts.js'
 import pkg from '../../../package.json' with { type: 'json' }
 
-type LiveSession = ActiveConfig & { publish?: Publish; collect?: string[] }
-type Replay = Partial<ActiveConfig> & { capture: boolean; events: Event[] }
+type LiveSession = ActiveConfig & {
+  publish?: Publish
+  collect?: string[]
+  notices: LiveNotice[]
+}
+type Replay = Partial<ActiveConfig> & {
+  capture: boolean
+  events: Event[]
+  notices: LiveNotice[]
+}
 import {
   client,
   ndJsonStream,
@@ -25,10 +35,21 @@ import { delimiter, dirname, isAbsolute, basename, join } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import { searchPaths } from '../discovery.js'
 import { Readable, Writable } from 'node:stream'
-import { check } from '../../shared/check.js'
+import {
+  problem,
+  check,
+  formatMessage,
+  type MessageKey,
+} from '../../shared/check.js'
 import { choices } from '../../shared/model-options.js'
 import { Interactions } from '../../core/interaction.js'
 import { LocalTools } from './local-tools.js'
+import { Children } from './children.js'
+import {
+  TerminalLogin,
+  canLogin,
+  type TerminalProvider,
+} from './terminal-login.js'
 
 // Only the live command list is authoritative. Never restore command
 // availability from chat history, or send an agent's opaque _meta to the UI.
@@ -56,12 +77,15 @@ function commandList(items: acp.AvailableCommand[]): acp.AvailableCommand[] {
 
 export class Link {
   active = new Map<string, string>()
+  children = new Children()
+  // A timed-out prompt can still produce notifications without a turn ID.
+  private detached = new Set<string>()
   questions = new Interactions()
   tools = new LocalTools(this)
   sessions = new Map<string, LiveSession>()
   replay = new Map<string, Replay>()
   creating = 0
-  earlyCommands = new Map<string, acp.AvailableCommand[]>()
+  private early = new Map<string, Replay>()
   closed = false
   ready: Promise<this>
   proc?: ChildProcess
@@ -70,19 +94,25 @@ export class Link {
   caps: acp.AgentCapabilities = {}
   sc: acp.SessionCapabilities = {}
   auth?: acp.AuthStatusResponse
-  notice?: string
+  terminalLoginKey?: string
+  login?: TerminalLogin
+  noticeKey?: MessageKey
+  get notice() {
+    return this.noticeKey && formatMessage(this.noticeKey)
+  }
   constructor(
     private db: Storage,
     readonly agent: Agent,
     readonly cwd: string,
     private onClose: () => void,
+    private terminals?: TerminalProvider,
   ) {
     this.ready = this.start().catch((e) => {
       this.close()
       throw e
     })
   }
-  private async start(): Promise<this> {
+  private async launch() {
     const env = await this.db.environment(this.agent)
     const a = this.agent
     const launcher =
@@ -97,7 +127,43 @@ export class Link {
     }
     const cwd = launcher ? join(this.db.dir, 'launchers', a.id) : this.cwd
     if (launcher) await mkdir(cwd, { recursive: true, mode: 0o700 })
-    check(!this.closed, '连接已关闭')
+    check(!this.closed, 'error.closed')
+    return { cwd, env, launcher }
+  }
+  async startLogin({ key, session, methodId }: Payload<'terminalLogin'>) {
+    const method = this.info.authMethods?.find((m) => m.id === methodId)
+    check(
+      this.terminals &&
+        this.terminalLoginKey === key &&
+        method &&
+        'type' in method &&
+        method.type === 'terminal',
+      'error.loginChanged',
+    )
+    check(!this.login, 'error.loginBusy')
+    const login = new TerminalLogin(session, () => {
+      if (this.login === login) this.login = undefined
+    })
+    this.login = login
+    try {
+      const { cwd, env } = await this.launch()
+      await login.start(
+        this.terminals,
+        this.agent.command,
+        this.agent.args,
+        cwd,
+        env,
+        method,
+      )
+      return login.id
+    } catch {
+      login.close()
+      if (this.login === login) this.login = undefined
+      throw problem('error.interactiveLogin')
+    }
+  }
+  private async start(): Promise<this> {
+    const { cwd, env, launcher } = await this.launch()
     const proc = (this.proc = spawn(this.agent.command, this.agent.args, {
       cwd,
       env,
@@ -120,28 +186,43 @@ export class Link {
           if (!urls.has(id)) return
           const sid = urls.get(id)
           urls.delete(id)
-          this.notice = '外部交互已完成'
+          if (!sid) this.noticeKey = 'error.externalComplete'
           if (sid)
             this.update(sid, {
               sessionUpdate: 'notice',
-              message: '外部交互已完成',
+              message: formatMessage('error.externalComplete'),
+              messageKey: 'error.externalComplete',
             })
         },
       )
-      .onRequest('session/request_permission', ({ params, signal }) =>
-        this.questions.ask('permission', params, signal),
-      )
-      .onRequest('elicitation/create', ({ params, signal }) =>
-        this.questions.ask('elicitation', params, signal),
-      )
+      .onRequest('session/request_permission', ({ params, signal }) => {
+        if (!this.accepts(params.sessionId, true))
+          return { outcome: { outcome: 'cancelled' as const } }
+        return this.questions.ask('permission', params, signal)
+      })
+      .onRequest('elicitation/create', ({ params, signal }) => {
+        if (
+          'sessionId' in params &&
+          typeof params.sessionId === 'string' &&
+          !this.accepts(params.sessionId, true)
+        )
+          return { action: 'cancel' as const }
+        return this.questions.ask('elicitation', params, signal)
+      })
     const caps: acp.ClientCapabilities = {
       elicitation: { form: {}, url: {} },
-      session: { configOptions: { boolean: {} } },
+      session: { configOptions: { boolean: {} }, notices: {}, compaction: {} },
+      plan: {},
+      subagents: {},
     }
     if (this.agent.localTools) {
       caps.fs = { readTextFile: true, writeTextFile: true }
       caps.terminal = true
       this.tools.register(app)
+    }
+    if (this.terminals?.spawnTerminal && canLogin(this.agent.command)) {
+      caps.auth = { terminal: true }
+      this.terminalLoginKey = randomUUID()
     }
     this.conn = app.connect(
       ndJsonStream(
@@ -167,13 +248,9 @@ export class Link {
         launcher ? 120000 : 20000,
       )
     } catch {
-      throw new Error(
-        launcher
-          ? 'ACP 启动失败，请检查网络、包管理器和软件包版本'
-          : 'ACP 握手失败，请检查工作目录、命令、参数和可执行文件路径',
-      )
+      throw problem(launcher ? 'error.launch' : 'error.handshake')
     }
-    check(this.info.protocolVersion === PROTOCOL_VERSION, '协议版本不兼容')
+    check(this.info.protocolVersion === PROTOCOL_VERSION, 'error.protocol')
     this.caps = this.info.agentCapabilities ?? {}
     this.sc = this.caps.sessionCapabilities ?? {}
     void this.refreshAuth()
@@ -189,9 +266,12 @@ export class Link {
     method: K,
     params: acp.AgentRequestParamsByMethod[K],
     ms = 300000,
+    signal?: AbortSignal,
   ): Promise<acp.AgentRequestResponsesByMethod[K]> {
     return this.conn.agent.request(method, params, {
-      cancellationSignal: AbortSignal.timeout(ms),
+      cancellationSignal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(ms)])
+        : AbortSignal.timeout(ms),
       stopWaitingOnCancel: true,
     })
   }
@@ -200,12 +280,12 @@ export class Link {
     { revision, modeId, configId, value }: Payload<'config'>,
   ) {
     const state = this.sessions.get(sessionId)
-    check(state && !this.closed, '请重新连接此 Agent')
-    check(state.revision === revision, 'Agent 配置已变化，请重新选择')
+    check(state && !this.closed, 'error.reconnect')
+    check(state.revision === revision, 'error.configChanged')
     if (modeId != null) {
       check(
         state.modes && state.modes.availableModes.some((m) => m.id === modeId),
-        '此模式不可用',
+        'error.mode',
       )
       if (state.modes.currentModeId === modeId) return
       await this.request('session/set_mode', { sessionId, modeId })
@@ -217,7 +297,7 @@ export class Link {
           option &&
           value !== undefined &&
           choices(option).some((x) => x.value === value),
-        'Agent 不支持此选项',
+        'error.option',
       )
       if (option.currentValue === value) return
       const result = await this.request('session/set_config_option', {
@@ -228,14 +308,123 @@ export class Link {
           : { value }),
       })
       // Changing model can also remove or reset the reasoning control.
-      check(Array.isArray(result.configOptions), 'Agent 未返回有效的会话配置')
+      check(Array.isArray(result.configOptions), 'error.configuration')
       state.configOptions = result.configOptions
     }
     state.revision = randomUUID()
   }
+  accepts(sid: string, allowNew = false) {
+    const root = this.children.root(sid)
+    if (this.closed || this.detached.has(root) || this.children.known(root))
+      return false
+    if (this.active.has(root) || this.replay.has(root) || this.early.has(root))
+      return true
+    // A permission request can arrive before session/new returns the ID.
+    // Unidentified sessions never get file or terminal access.
+    if (!allowNew || this.early.size >= this.creating) return false
+    this.early.set(root, { capture: false, events: [], notices: [] })
+    return true
+  }
+  question(q: Question) {
+    const sid = q.params.sessionId
+    const child = sid ? this.children.get(sid) : undefined
+    return {
+      ...q,
+      agent: this.agent.name,
+      cwd: child ? this.children.cwd(child.id, this.cwd) : this.cwd,
+      child: child ? child.title || child.id : undefined,
+    }
+  }
+  async cancelChild(root: string, sid: string, key: string) {
+    const child = this.children.get(sid)
+    check(
+      child &&
+        this.active.has(root) &&
+        child.root === root &&
+        child.cancelKey === key &&
+        !child.cancelling &&
+        child.state !== 'idle',
+      'error.childCancel',
+    )
+    child.cancelling = true
+    this.questions.cancel(sid)
+    this.update(sid, { sessionUpdate: 'cancelling' })
+    try {
+      await this.conn.agent.notify('session/cancel', { sessionId: sid })
+    } catch (e) {
+      child.cancelling = false
+      throw e
+    }
+  }
   update(sid: string, event: Event) {
     if (this.closed) return
-    const replay = this.replay.get(sid)
+    const child = this.children.get(sid)
+    const root = child?.root ?? sid
+    if (this.detached.has(root) || this.children.known(root)) return
+    const session = this.sessions.get(root)
+    let replay = this.replay.get(root) ?? this.early.get(root)
+    if (!session && !replay) {
+      if (!this.creating || this.early.size >= this.creating) return
+      replay = { capture: false, events: [], notices: [] }
+      this.early.set(root, replay)
+    }
+    if (event.sessionUpdate === 'notice' && 'severity' in event) {
+      if (replay?.capture) return
+      const notices = (session ?? replay)!.notices
+      notices.push({
+        id: randomUUID(),
+        childId: child?.id,
+        severity: event.severity,
+        title: event.title,
+        description: event.description,
+      })
+      if (notices.length > 5) notices.shift()
+      return
+    }
+    if (event.sessionUpdate === 'subagent_update') {
+      const target = event.sessionId
+      if (
+        this.active.has(target) ||
+        this.replay.has(target) ||
+        this.early.has(target) ||
+        this.detached.has(target)
+      )
+        return
+      const node = this.children.patch(sid, event, !!replay?.capture)
+      if (!node) return
+      if (
+        !replay?.capture &&
+        event.state?.state === 'idle' &&
+        node.reason === 'cancelled'
+      ) {
+        this.questions.cancel(target)
+        this.tools.close(target)
+      }
+    }
+    // Store child transcripts in receive order alongside their root, but never
+    // merge the child's model, commands, title, text or cost into its parent.
+    event = { ...event, childId: child?.id }
+    if (child) {
+      if (event.sessionUpdate === 'available_commands_update') return
+      if (event.sessionUpdate === 'config_option_update' && !replay?.capture) {
+        child.booleanConfig = {}
+        child.config = event.configOptions.map((o, i) => {
+          if (o.type === 'boolean') {
+            child.booleanConfig![i] = { name: o.name, value: o.currentValue }
+            return o.name + ' · ' + o.currentValue
+          }
+          return (
+            o.name +
+            ' · ' +
+            (choices(o).find((x) => x.value === o.currentValue)?.name ??
+              o.currentValue)
+          )
+        })
+      }
+      if (replay) replay.events.push(event)
+      else this.publish(root, event)
+      return
+    }
     if (event.sessionUpdate === 'available_commands_update') {
       const list = commandList(event.availableCommands)
       const state = replay ?? this.sessions.get(sid)
@@ -244,24 +433,15 @@ export class Link {
           state.availableCommands = list
           state.commandRevision = randomUUID()
         }
-      } else if (
-        this.creating &&
-        (this.earlyCommands.has(sid) || this.earlyCommands.size < this.creating)
-      ) {
-        // Some agents notify before session/new has returned the sessionId.
-        this.earlyCommands.set(sid, list)
       }
       return
     }
     if (replay) {
       if (event.sessionUpdate === 'config_option_update')
         replay.configOptions = event.configOptions
-      if (replay.capture || event.sessionUpdate === 'session_info_update')
-        replay.events.push(event)
+      replay.events.push(event)
       return
     }
-    const id = this.active.get(sid)
-    if (!id) return
     const s = this.sessions.get(sid)!
     if (event.sessionUpdate === 'config_option_update') {
       s.configOptions = event.configOptions
@@ -271,8 +451,7 @@ export class Link {
       s.modes.currentModeId = event.currentModeId
       s.revision = randomUUID()
     }
-    const seq = this.db.append(id, event)
-    s.publish?.(event, seq)
+    this.publish(sid, event)
     if (
       event.sessionUpdate === 'agent_message_chunk' &&
       event.content.type === 'text' &&
@@ -280,13 +459,23 @@ export class Link {
     )
       s.collect.push(event.content.text)
   }
+  private publish(root: string, event: Event) {
+    const id = this.active.get(root)
+    if (!id) return
+    const seq = this.db.append(id, event)
+    const publish = this.sessions.get(root)?.publish
+    if (publish) publish(event, seq)
+    else this.db.recordActivity(id, event, seq)
+  }
   options() {
     const { mcpServers, additionalDirectories } = this.agent
     for (const m of mcpServers)
       if ('type' in m)
-        check(this.caps.mcpCapabilities?.[m.type], 'Agent 不支持 MCP ' + m.type)
+        check(this.caps.mcpCapabilities?.[m.type], 'error.mcp', {
+          name: String(m.type),
+        })
     if (additionalDirectories.length)
-      check(this.sc.additionalDirectories, 'Agent 不支持附加目录')
+      check(this.sc.additionalDirectories, 'error.directories')
     return {
       cwd: this.cwd,
       mcpServers,
@@ -298,13 +487,16 @@ export class Link {
     mode: 'auto' | 'resume' | 'load' = 'auto',
     external?: string,
   ) {
+    check(!this.login, 'error.finishLogin')
     const sid = row?.sid ?? external
+    if (sid) this.checkRoot(sid)
     if (sid && this.active.has(sid)) return this.db.get(this.active.get(sid)!)
     const options = this.options()
     let result: Pick<Config, 'configOptions' | 'modes'>
     let availableCommands: acp.AvailableCommand[] | undefined
+    let notices: LiveNotice[] = []
     if (sid) {
-      check(!this.replay.has(sid), '会话正在恢复')
+      check(!this.replay.has(sid), 'error.restoring')
       if (mode === 'auto')
         mode =
           row && this.sc.resume
@@ -316,9 +508,13 @@ export class Link {
         mode === 'load'
           ? this.caps.loadSession
           : mode === 'resume' && this.sc.resume,
-        'Agent 无法恢复此会话，请新建对话',
+        'error.restore',
       )
-      const replay: Replay = { capture: mode === 'load', events: [] }
+      const replay: Replay = {
+        capture: mode === 'load',
+        events: [],
+        notices: [],
+      }
       this.replay.set(sid, replay)
       try {
         result = await this.request(
@@ -330,8 +526,12 @@ export class Link {
         )
         result.configOptions ??= replay.configOptions
         availableCommands = replay.availableCommands
+        notices = replay.notices
         row ??= this.db.create(this.agent.id, this.cwd, sid)
         this.db.restore(row.id, replay.events, replay.capture)
+      } catch (e) {
+        this.release(sid)
+        throw e
       } finally {
         this.replay.delete(sid)
       }
@@ -339,18 +539,29 @@ export class Link {
       this.creating++
       try {
         const created = await this.request('session/new', options)
-        check(created.sessionId, 'Agent 未返回 sessionId')
+        check(created.sessionId, 'error.noSessionId')
+        this.checkRoot(created.sessionId)
         result = created
         row = this.db.create(this.agent.id, this.cwd, created.sessionId)
-        availableCommands = this.earlyCommands.get(created.sessionId)
-        this.earlyCommands.delete(created.sessionId)
+        const early = this.early.get(created.sessionId)
+        if (early) {
+          availableCommands = early.availableCommands
+          notices = early.notices
+          result.configOptions ??= early.configOptions
+          this.db.restore(row.id, early.events, false)
+          this.early.delete(created.sessionId)
+        }
       } finally {
         this.creating--
-        if (!this.creating) this.earlyCommands.clear()
+        if (!this.creating) {
+          for (const id of this.early.keys()) this.release(id)
+          this.early.clear()
+        }
       }
     }
     this.active.set(row.sid, row.id)
     this.sessions.set(row.sid, {
+      notices,
       revision: randomUUID(),
       availableCommands: availableCommands ?? [],
       commandRevision: randomUUID(),
@@ -358,11 +569,33 @@ export class Link {
       modes: result.modes,
     })
     this.db.touch(row.id)
-    return row
+    return this.db.get(row.id)
+  }
+  checkRoot(sid: string) {
+    check(!this.children.known(sid), 'error.childSession')
+    check(!this.detached.has(sid), 'error.stopTimeout')
+  }
+  isolate(sid: string) {
+    if (this.closed || !this.active.has(sid)) return
+    this.detached.add(sid)
+    this.release(sid)
+    if (this.sc.close)
+      void this.request('session/close', { sessionId: sid }, 5000).then(
+        () => this.detached.delete(sid),
+        () => {},
+      )
   }
   async end(sid: string) {
     if (!this.active.has(sid)) return
     if (this.sc.close) await this.request('session/close', { sessionId: sid })
+    this.release(sid)
+  }
+  private release(sid: string) {
+    for (const c of this.children.list(sid)) {
+      this.questions.cancel(c.id)
+      this.tools.close(c.id)
+    }
+    this.children.clear(sid)
     this.questions.cancel(sid)
     this.tools.close(sid)
     this.active.delete(sid)
@@ -371,6 +604,8 @@ export class Link {
   close() {
     if (this.closed) return
     this.closed = true
+    this.login?.close()
+    this.login = undefined
     this.questions.cancel()
     this.tools.close()
     this.conn?.close()

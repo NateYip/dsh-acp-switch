@@ -1,0 +1,43 @@
+.acp-global-fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.acp-global-feedback {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.acp-global .acp-line {
+  flex-wrap: wrap;
+}
+.acp-global .acp-line > .acp-grow {
+  min-width: min(120px, 100%);
+}
+.acp-global-list {
+  padding: 4px;
+  border: 1px solid var(--acp-border);
+  border-radius: var(--dsw-radius-md);
+}
+.acp-global-list .acp-item + .acp-item {
+  border-top: 1px solid var(--acp-border);
+}
+.acp-global-credentials {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.acp-global-credentials > :not(button) {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.acp-global-agents .acp-line {
+  flex-wrap: wrap;
+}
+.acp-global-agents .acp-line .acp-grow {
+  min-width: min(120px, 100%);
+}
+.acp-global-agents .acp-list {
+  margin: 0;
+}

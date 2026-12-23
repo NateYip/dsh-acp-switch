@@ -1,3 +1,4 @@
+import { t } from '../locales/index.js'
 import type {
   UiContext,
   Channel,
@@ -43,7 +44,7 @@ export function registerSources(
   const claim = ({ sessionId }: Scope) => ({
     name: 'acp',
     token: '/acp ',
-    hint: '搜索或添加 ACP Agent',
+    hint: t('message.search'),
     attachments: false,
     async submit(query: string) {
       channel(sessionId).show('browse', null, { query: query.trim() })
@@ -69,7 +70,7 @@ export function registerSources(
             {
               name: 'acp',
               label: '/acp',
-              description: '搜索或添加 ACP Agent',
+              description: t('message.search'),
               icon: Agents,
             },
           ]
@@ -82,7 +83,7 @@ export function registerSources(
       token === '/acp' ? claim(session) : undefined,
     async matchEnter(session, line, _signal, envelope) {
       if (!/^\/acp(?:\s|$)/.test(line)) return
-      if (envelope.attachments) throw Error('请先移除附件，再使用 /acp')
+      if (envelope.attachments) throw Error(t('message.remove'))
       return { claim: claim(session) }
     },
   })
@@ -110,9 +111,9 @@ export function registerSources(
             : f
           return {
             name: f.name + (f.directory ? '/' : range?.[0] || ''),
-            section: 'ACP 附件',
+            section: t('message.files'),
             icon: f.directory ? 'folder' : 'file',
-            description: f.kind || '进入目录',
+            description: f.kind ? t(labels[f.kind]) : t('message.folder'),
             value: JSON.stringify(data),
             drill: f.directory,
           }
@@ -145,12 +146,12 @@ export function registerSources(
 }
 
 const labels = {
-  image: '图片',
-  audio: '音频',
-  text: '文本',
-  binary: '二进制',
-  link: '链接',
-}
+  image: 'message.image',
+  audio: 'message.audio',
+  text: 'message.text',
+  binary: 'message.binary',
+  link: 'message.link',
+} as const
 export function Picker({ bus, s }: Props) {
   const [path, change] = useState(''),
     [files, set] = useState<FileItem[]>([]),
@@ -158,7 +159,9 @@ export function Picker({ bus, s }: Props) {
     [link, onlyLink] = useState(false),
     [binary, raw] = useState(false),
     [audio, filter] = useState(false)
-  const [error, fail] = useState('')
+  const [error, fail] = useState<
+    'message.readError' | 'message.rangeError' | 'message.insertError'
+  >()
   useEffect(() => {
     let active = true
     const id = setTimeout(
@@ -167,13 +170,13 @@ export function Picker({ bus, s }: Props) {
           (list) => {
             if (active) {
               set(list)
-              fail('')
+              fail(undefined)
             }
           },
           () => {
             if (active) {
               set([])
-              fail('无法读取此路径')
+              fail('message.readError')
             }
           },
         ),
@@ -190,7 +193,7 @@ export function Picker({ bus, s }: Props) {
   const go = (path: string) => {
     change(path)
     pick(null)
-    fail('')
+    fail(undefined)
     raw(false)
     onlyLink(false)
   }
@@ -203,7 +206,7 @@ export function Picker({ bus, s }: Props) {
           const form = new FormData(e.currentTarget)
           const start = Number(form.get('start')),
             end = Number(form.get('end')) || start
-          if (end && (!start || start > end)) return fail('请检查起止行')
+          if (end && (!start || start > end)) return fail('message.rangeError')
           const ref = reference(s.session, {
             ...file,
             kind: link ? 'link' : binary ? 'binary' : file.kind,
@@ -211,7 +214,7 @@ export function Picker({ bus, s }: Props) {
           })
           const input = bus.input()
           if (!input.canInsertReferences() || !input.addReferences([ref]))
-            return fail('请先退出命令模式，再插入附件')
+            return fail('message.insertError')
           bus.close()
           requestAnimationFrame(() => input.focus())
         }}
@@ -219,7 +222,7 @@ export function Picker({ bus, s }: Props) {
         <div className="acp-line">
           <Button size="sm" onClick={() => go(path)}>
             <Back size={14} />
-            返回
+            {t('message.back')}
           </Button>
         </div>
         <div>
@@ -227,15 +230,19 @@ export function Picker({ bus, s }: Props) {
           <small>{file.path}</small>
         </div>
         <div className="acp-line">
-          <span className="acp-grow">只发送文件链接</span>
-          <Switch checked={link} label="只发送文件链接" onChange={onlyLink} />
+          <span className="acp-grow">{t('message.onlyLink')}</span>
+          <Switch
+            checked={link}
+            label={t('message.onlyLink')}
+            onChange={onlyLink}
+          />
         </div>
         {!link && file.kind === 'text' && (
           <>
             <div className="acp-line">
-              <span className="acp-grow">作为二进制文件发送</span>
+              <span className="acp-grow">{t('message.asBinary')}</span>
               <Switch
-                label="作为二进制文件发送"
+                label={t('message.asBinary')}
                 checked={binary}
                 onChange={raw}
               />
@@ -243,34 +250,32 @@ export function Picker({ bus, s }: Props) {
             {!binary && (
               <div className="acp-line">
                 <label>
-                  起始行
+                  {t('message.start')}
                   <Input
                     name="start"
                     type="number"
                     min="1"
-                    placeholder="全文"
+                    placeholder={t('message.entire')}
                   />
                 </label>
                 <label>
-                  结束行
+                  {t('message.end')}
                   <Input
                     type="number"
                     name="end"
                     min="1"
-                    placeholder="默认同起始行"
+                    placeholder={t('message.same')}
                   />
                 </label>
               </div>
             )}
           </>
         )}
-        <small>
-          发送时读取文件。文本上限 256 KB，图片和二进制文件 10 MB，音频 25 MB。
-        </small>
-        {error && <small className="acp-error">{error}</small>}
+        <small>{t('message.limits')}</small>
+        {error && <small className="acp-error">{t(error)}</small>}
         <div className="acp-actions">
           <Button type="submit" variant="primary">
-            插入到输入框
+            {t('message.insert')}
           </Button>
         </div>
       </form>
@@ -281,20 +286,24 @@ export function Picker({ bus, s }: Props) {
         data-modal-autofocus
         value={path}
         onChange={(e) => go(e.target.value)}
-        placeholder="文件路径，支持 ../、~/ 和绝对路径"
+        placeholder={t('message.path')}
         icon={<Folder size={16} />}
       />
       <div className="acp-line">
         <small className="acp-grow acp-cut" title={s.cwd}>
           {s.cwd}
         </small>
-        仅音频
-        <Switch label="仅音频" checked={audio} onChange={filter} />
+        {t('message.onlyAudio')}
+        <Switch
+          label={t('message.onlyAudio')}
+          checked={audio}
+          onChange={filter}
+        />
       </div>
       <div className="acp-list">
         {!visible.length && (
           <div className="acp-empty">
-            {error || '没有匹配项，请继续输入路径'}
+            {error ? t(error) : t('message.noMatches')}
           </div>
         )}
         {visible.map((f) => (
@@ -306,7 +315,7 @@ export function Picker({ bus, s }: Props) {
           >
             {f.directory ? <Folder size={16} /> : <Paperclip size={16} />}
             <span className="acp-grow acp-cut">{f.name}</span>
-            <small>{f.kind && labels[f.kind]}</small>
+            <small>{f.kind && t(labels[f.kind])}</small>
             <Next size={14} />
           </button>
         ))}

@@ -2,7 +2,7 @@ import type { NativeBridge } from './bridge.js'
 
 import type { Block, Step, StreamEvent, StreamOptions } from './dsh.js'
 import type { Publish, Answer } from '../shared/events.js'
-import { codeOf } from '../shared/check.js'
+import { problem, codeOf, formatMessage } from '../shared/check.js'
 import { Readable } from 'node:stream'
 import { fromDSH } from './references.js'
 // A private adapter keeps the native loop responsible for recording turns,
@@ -60,6 +60,10 @@ export async function* streamStep(
   let done = false
   const publish: Publish = (event, seq) => {
     const kind = event.sessionUpdate
+    if (event.childId) {
+      bridge.db.recordActivity(row.id, event, seq, { session, turn })
+      return
+    }
     if (kind === 'stop' && event.stopReason === 'end_turn') return
     if (
       (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') &&
@@ -73,7 +77,7 @@ export async function* streamStep(
           message: event.messageId,
         })
       ) {
-        queue.destroy(Error('消息积压过多，已停止当前任务'))
+        queue.destroy(problem('error.backlog'))
         bridge.service.cancel(row)
       }
     } else if (
@@ -81,6 +85,13 @@ export async function* streamStep(
         'tool_call',
         'tool_call_update',
         'plan',
+        'plan_update',
+        'plan_removed',
+        'compaction_update',
+        'compaction_summary_chunk',
+        'session_message',
+        'session_message_chunk',
+        'subagent_update',
         'terminal',
         'notice',
         'agent_message_chunk',
@@ -90,7 +101,7 @@ export async function* streamStep(
         'agent_thought_chunk',
       ].includes(kind)
     ) {
-      bridge.db.recordTurn(session, turn, seq)
+      bridge.db.recordActivity(row.id, event, seq, { session, turn })
     }
   }
   const cancel = () => {
@@ -145,7 +156,7 @@ export async function* streamStep(
     if (!block || block.type === 'reasoning') {
       const text =
         result.stopReason === 'end_turn'
-          ? '本轮已结束。'
+          ? formatMessage('error.turnEnd', {}, bridge.locale(session))
           : 'ACP · ' + result.stopReason
       yield { type: 'block-start', index: ++index, blockType: 'text' }
       yield { type: 'text-delta', index, text }
@@ -160,8 +171,7 @@ export async function* streamStep(
     }
   } catch (e) {
     request?.reject(e)
-    if (codeOf(e) === -32000)
-      throw Error('请打开 Agent 菜单，在「管理 Agent」中重新登录')
+    if (codeOf(e) === -32000) throw problem('error.signInAgain')
     throw e
   } finally {
     queue.destroy()

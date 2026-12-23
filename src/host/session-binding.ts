@@ -1,13 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { check } from '../shared/check.js'
+import { problem, check } from '../shared/check.js'
 import type { Payload } from '../shared/contracts.js'
 import { resolve } from 'node:path'
 import type { Host, Agent, ExternalRequest } from './dsh.js'
 import type { Chat, Answer } from '../shared/events.js'
 import type { Service } from '../core/service.js'
 export const provider = 'acp-switch'
-export const localRoot = (ctx: Host, agent: Agent) => {
-  check(!ctx.workingDirectory.host(agent.session), 'ACP 只支持本机工作区')
+export const localRoot = (ctx: Host, agent: Agent, locale?: string) => {
+  check(
+    !ctx.workingDirectory.host(agent.session),
+    'error.localOnly',
+    {},
+    locale,
+  )
   return resolve(ctx.workingDirectory.get(agent.session))
 }
 
@@ -37,7 +42,7 @@ export class SessionBinding {
   }
   async resolve(session: string) {
     const result = await this.ctx.sessionController.resolveAgent(session)
-    check(result.agent, '请先选择 DSH 工作区与会话')
+    check(result.agent, 'error.workspace')
     return result.agent
   }
   async bind({
@@ -48,7 +53,7 @@ export class SessionBinding {
     mode,
     chat,
   }: Payload<'bind'>) {
-    check(!this.switching.has(session), '正在切换 Agent')
+    check(!this.switching.has(session), 'error.switching')
     this.switching.add(session)
     try {
       const agent = await this.resolve(session)
@@ -60,7 +65,7 @@ export class SessionBinding {
             !agent.inbox.nextTurn.length &&
             !agent.inbox.nextStep.length &&
             (!prior || !this.service.busy.has(prior.id)),
-          '请在当前任务结束后切换',
+          'error.switchLater',
         )
       idle()
       const original = agent.model.current()
@@ -83,8 +88,7 @@ export class SessionBinding {
       const cached = this.db.cached(session, target, cwd)
       const id = chat || (!sid && !fresh && cached)
       const row = id ? this.service.db.get(id) : null
-      if (row)
-        check(row.agent === target && row.cwd === cwd, 'Agent 或工作区不匹配')
+      if (row) check(row.agent === target && row.cwd === cwd, 'error.mismatch')
       const match =
         row ??
         (sid
@@ -92,11 +96,7 @@ export class SessionBinding {
               .list(cwd)
               .find((c) => c.agent === target && c.sid === sid)
           : null)
-      if (match)
-        check(
-          !this.db.occupied(match.id, session),
-          '此 ACP 会话正在其他 DSH 会话中使用',
-        )
+      if (match) check(!this.db.occupied(match.id, session), 'error.inUse')
       this.connecting.set(session, { target, cwd, sid: row?.sid || sid })
       const chosen = await this.service.call(id || sid ? 'open' : 'new', {
         agent: target,
@@ -109,9 +109,9 @@ export class SessionBinding {
       check(
         this.ctx.agents.get(session) === agent &&
           localRoot(this.ctx, agent) === cwd,
-        '会话或工作目录已变化',
+        'error.sessionOrCwd',
       )
-      check(!this.db.occupied(chosen.id, session), '此 ACP 会话已被占用')
+      check(!this.db.occupied(chosen.id, session), 'error.occupied')
       this.route(agent, chosen)
       this.db.bind(session, chosen, previous)
       return chosen
@@ -127,7 +127,7 @@ export class SessionBinding {
         this.current(row.session)?.id === row.id &&
         !this.switching.has(row.session) &&
         ![...this.external.values()].some((r) => r.session === row.session),
-      '会话忙碌中',
+      'error.busySession',
     )
     const requestId = randomUUID()
     const pending = Promise.withResolvers<Answer>()
@@ -142,7 +142,7 @@ export class SessionBinding {
       controller.abort()
       if (this.service.busy.get(row.id)?.requestId === requestId)
         this.service.cancel(row)
-      pending.reject(new Error('请求超时'))
+      pending.reject(problem('error.timeout'))
     }, 300000)
     try {
       this.ctx.sessionController

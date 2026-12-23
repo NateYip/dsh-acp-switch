@@ -49,7 +49,30 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     contentClassName: string
     children: ReactNode
   }>
-  export const StateDot: FC<{ state: 'done' | 'error' | 'ongoing' | 'idle' }>
+  export const StateDot: FC<{
+    state: 'done' | 'warning' | 'ongoing' | 'error' | 'idle'
+  }>
+  export const DisclosureRow: FC<{
+    icon: ReactNode
+    title: string
+    open: boolean
+    expandable: boolean
+    onToggle: () => void
+    running?: boolean
+    expandOnRowClick?: boolean
+    previewChevron?: boolean
+    keepContentWhenOpen?: boolean
+    collapsedContent?: ReactNode
+    headerAccessory?: ReactNode
+    children?: ReactNode
+    className?: string
+    rowClassName?: string
+    contentClassName?: string
+    contentLayoutClassName?: string
+    leadingClassName?: string
+    chevronClassName?: string
+    titleClassName?: string
+  }>
   export const Tag: FC<{ tone?: string; children: ReactNode }>
   export const Switch: FC<{
     checked: boolean
@@ -72,11 +95,15 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   export const PluginArtworkTerminal: Icon
   export const IconAgentPresetOutlineRegular: Icon,
     IconAgentsOutlineRegular: Icon,
+    IconApiOutlineRegular: Icon,
+    IconBrowseOutlineRegular: Icon,
     IconChevronDownOutlineRegular: Icon,
     IconChevronLeftOutlineRegular: Icon,
     IconChevronRightOutlineRegular: Icon,
     IconCloseOutlineRegular: Icon,
+    IconCodeOutlineRegular: Icon,
     IconDownloadOutlineRegular: Icon,
+    IconEditOutlineRegular: Icon,
     IconFolderOpenOutlineRegular: Icon,
     IconLinkOutlineRegular: Icon,
     IconPaperclipOutlineRegular: Icon,
@@ -84,5 +111,52 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     IconRefreshOutlineRegular: Icon,
     IconSearchOutlineRegular: Icon,
     IconSettingsOutlineRegular: Icon,
+    IconSparkleRegular: Icon,
     IconTerminalOutlineRegular: Icon
+}
+
+declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
+  import type { FC } from 'react'
+  interface FoldLabels {
+    copy: string
+    copied: string
+    collapse: string
+    collapseAria: string
+    expand: (hidden: number) => string
+    expandAria: (hidden: number) => string
+  }
+  interface CodeLabels extends FoldLabels {
+    codeLabel: string
+    wrapLabel: string
+    unwrapLabel: string
+  }
+  export const DiffBlock: FC<{
+    diffs: { path: string; oldText: string | null; newText: string }[]
+    labels: CodeLabels
+  }>
+  export const ReadBlock: FC<{
+    label?: string
+    lines: { number: number; text: string }[]
+    totalLines: number
+    labels: CodeLabels & { window: (shown: number, total: number) => string }
+  }>
+  export const TerminalBlock: FC<{
+    command: string
+    cwd?: string
+    output?: string
+    exitCode?: number | null
+    signal?: string
+    running?: boolean
+    runStateDot?: boolean
+    labels: FoldLabels & {
+      commandLine: (line: number) => string
+      signal: (signal: string) => string
+      exitCode: (code: number) => string
+      noExitCode: string
+      running: string
+      failed: string
+      done: string
+      noOutput: string
+    }
+  }>
 }

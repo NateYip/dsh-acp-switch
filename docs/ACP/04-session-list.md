@@ -1,19 +1,14 @@
-> ## Documentation Index
->
-> Fetch the complete documentation index at: https://agentclientprotocol.com/llms.txt
-> Use this file to discover all available pages before exploring further.
+> [ACP v1 index](README.md) · [Original page](https://agentclientprotocol.com/protocol/v1/session-list) · Links adapted for local reading.
 
 # Session List
 
 > Discovering existing sessions
 
-The `session/list` method allows Clients to discover sessions known to an Agent. Clients can use this to display session history and switch between sessions.
+The `session/list` method returns the sessions an Agent knows about. Clients use it to show session history and let users switch between sessions.
 
-Agents can also push session metadata updates to Clients in real-time via the `session_info_update` notification, keeping session titles and metadata in sync without polling.
+Agents can also send a `session_info_update` notification when a session's title or metadata changes, so Clients don't have to poll.
 
-Before listing sessions, Clients **MUST** first complete the [initialization](/protocol/v1/initialization) phase to verify the Agent supports this capability.
-
-<br />
+Before listing sessions, Clients **MUST** first complete the [initialization](01-initialization.md) phase to verify the Agent supports this capability.
 
 ```mermaid theme={null}
 sequenceDiagram
@@ -34,9 +29,7 @@ sequenceDiagram
     Note over Client,Agent: Ready for prompts
 ```
 
-<br />
-
-## Checking Support
+## Checking support
 
 Before attempting to list sessions, Clients **MUST** verify that the Agent supports this capability by checking the `sessionCapabilities.list` field in the `initialize` response:
 
@@ -61,13 +54,15 @@ Agents that also advertise `sessionCapabilities.additionalDirectories` may
 include `additionalDirectories` in returned `SessionInfo` objects to report
 additional workspace roots for listed sessions.
 
-<Note>
-  If the Agent advertises the `sessionCapabilities.delete` capability, Clients
-  can remove sessions from future `session/list` results with
-  [`session/delete`](/protocol/v1/session-delete).
-</Note>
+> [!NOTE]
+>
+> If the Agent advertises the `sessionCapabilities.delete` capability, Clients
+> can remove sessions from future `session/list` results with
+> [`session/delete`](05-session-delete.md). If it advertises
+> `sessionCapabilities.title`, Clients can rename sessions with
+> [`session/set_title`](10-session-titles.md).
 
-## Listing Sessions
+## Listing sessions
 
 Clients discover existing sessions by calling the `session/list` method with optional filtering and pagination parameters:
 
@@ -85,15 +80,15 @@ Clients discover existing sessions by calling the `session/list` method with opt
 
 All parameters are optional. A request with an empty `params` object returns the first page of sessions.
 
-<ParamField path="cwd" type="string">
-  Filter sessions by working directory. Must be an absolute path. Only sessions
-  with a matching `cwd` are returned.
-</ParamField>
+**cwd** `string`
 
-<ParamField path="cursor" type="string">
-  Opaque cursor token from a previous response's `nextCursor` field for
-  cursor-based pagination. See [Pagination](#pagination).
-</ParamField>
+Filter sessions by working directory. Must be an absolute path. Only sessions
+with a matching `cwd` are returned.
+
+**cursor** `string`
+
+Opaque cursor token from a previous response's `nextCursor` field for
+cursor-based pagination. See [Pagination](#pagination).
 
 The Agent **MUST** respond with a list of sessions and optional pagination metadata:
 
@@ -115,7 +110,7 @@ The Agent **MUST** respond with a list of sessions and optional pagination metad
       },
       {
         "sessionId": "sess_xyz789ghi012",
-        "cwd": "/home/user/another-project",
+        "cwd": "/home/user/project",
         "title": "Debug authentication flow",
         "updatedAt": "2025-10-28T16:45:30Z"
       },
@@ -130,46 +125,45 @@ The Agent **MUST** respond with a list of sessions and optional pagination metad
 }
 ```
 
-<ResponseField name="sessions" type="SessionInfo[]" required>
-  Array of session information objects.
+**sessions** `SessionInfo[]` *required*
 
-  <Expandable title="SessionInfo">
-    <ResponseField name="sessionId" type="string" required>
-      Unique identifier for the session.
-    </ResponseField>
+Array of session information objects.
 
-    <ResponseField name="cwd" type="string" required>
-      Working directory for the session. Always an absolute path.
-    </ResponseField>
+**SessionInfo**
 
-    <ResponseField name="additionalDirectories" type="string[]">
-      If the Agent advertises `sessionCapabilities.additionalDirectories`, it
-      MAY include this field to report the complete ordered additional-root list
-      associated with the listed session. Omitted and empty values are
-      equivalent: this `SessionInfo` response reports no additional roots.
-      Clients MUST NOT merge this field with prior values or infer additional
-      roots from agent-specific state.
-    </ResponseField>
+**sessionId** `string` *required*
 
-    <ResponseField name="title" type="string">
-      Human-readable title for the session. May be auto-generated from the first prompt.
-    </ResponseField>
+Unique identifier for the session.
 
-    <ResponseField name="updatedAt" type="string">
-      ISO 8601 timestamp of the last activity in the session.
-    </ResponseField>
+**cwd** `string` *required*
 
-    <ResponseField name="_meta" type="object">
-      Agent-specific metadata. See [Extensibility](/protocol/v1/extensibility).
-    </ResponseField>
+Working directory for the session. Always an absolute path.
 
-  </Expandable>
-</ResponseField>
+**additionalDirectories** `string[]`
 
-<ResponseField name="nextCursor" type="string">
-  Opaque cursor token. If present, pass this in the next request's `cursor`
-  parameter to fetch the next page. If absent, there are no more results.
-</ResponseField>
+If the Agent advertises `sessionCapabilities.additionalDirectories`, it
+**MAY** include this field to report the complete ordered additional-root list
+associated with the listed session. Omitted and empty values are
+equivalent: this `SessionInfo` response reports no additional roots.
+Clients **MUST NOT** merge this field with prior values or infer additional
+roots from agent-specific state.
+
+**title** `string`
+
+Human-readable title for the session. May be auto-generated from the first prompt.
+
+**updatedAt** `string`
+
+ISO 8601 timestamp of the last activity in the session.
+
+**\_meta** `object`
+
+Agent-specific metadata. See [Extensibility](21-extensibility.md).
+
+**nextCursor** `string`
+
+Opaque cursor token. If present, pass this in the next request's `cursor`
+parameter to fetch the next page. If absent, there are no more results.
 
 When no sessions match the criteria, the Agent **MUST** return an empty `sessions` array.
 
@@ -177,14 +171,14 @@ When no sessions match the criteria, the Agent **MUST** return an empty `session
 
 `session/list` uses cursor-based pagination. The request includes an optional `cursor`, and the response includes `nextCursor` when more results are available.
 
-- Clients **MUST** treat a missing `nextCursor` as the end of results
-- Clients **MUST** treat cursors as opaque tokens — do not parse, modify, or persist them
-- Agents **SHOULD** return an error if the cursor is invalid
-- Agents **SHOULD** enforce reasonable page sizes internally
+* Clients **MUST** treat a missing `nextCursor` as the end of results
+* Clients **MUST** treat cursors as opaque tokens, which means not parsing, modifying, or persisting them
+* Agents **SHOULD** return `-32602` if the cursor is invalid
+* Agents **SHOULD** enforce reasonable page sizes internally
 
-## Updating Session Metadata
+## Updating session metadata
 
-Agents can update session metadata in real-time by sending a `session_info_update` notification via `session/update`. This follows the same pattern as other session notifications like [`available_commands_update`](/protocol/v1/slash-commands) and [`current_mode_update`](/protocol/v1/session-modes).
+Agents can update session metadata in real-time by sending a `session_info_update` notification via `session/update`. This follows the same pattern as other session notifications like [`available_commands_update`](16-slash-commands.md) and [`current_mode_update`](15-session-modes.md).
 
 ```json theme={null}
 {
@@ -204,19 +198,19 @@ Agents can update session metadata in real-time by sending a `session_info_updat
 }
 ```
 
-All fields are optional. Only include fields that have changed — omitted fields are left unchanged.
+All fields are optional. Only include fields that have changed. Omitted fields are left unchanged.
 
-<ResponseField name="title" type="string | null">
-  Human-readable title for the session. Set to `null` to clear.
-</ResponseField>
+**title** `string | null`
 
-<ResponseField name="updatedAt" type="string | null">
-  ISO 8601 timestamp of last activity. Set to `null` to clear.
-</ResponseField>
+Human-readable title for the session. Set to `null` to clear.
 
-<ResponseField name="_meta" type="object">
-  Agent-specific metadata. See [Extensibility](/protocol/v1/extensibility).
-</ResponseField>
+**updatedAt** `string | null`
+
+ISO 8601 timestamp of last activity. Set to `null` to clear.
+
+**\_meta** `object`
+
+Agent-specific metadata. See [Extensibility](21-extensibility.md).
 
 The `sessionId`, `cwd`, and `additionalDirectories` fields are **not** included
 in the update. `sessionId` is already in the notification's `params`, `cwd` is
@@ -224,10 +218,10 @@ immutable after session setup, and ACP does not currently define mid-session
 mutation for `additionalDirectories`. Agents typically send this notification
 after the first meaningful exchange to auto-generate a title.
 
-## Interaction with Other Session Methods
+## Interaction with other session methods
 
-`session/list` is a discovery mechanism only — it does **not** restore or modify sessions:
+`session/list` only discovers sessions. It does **not** restore or modify them:
 
 1. Client calls `session/list` to discover available sessions
 2. User selects a session from the list
-3. Client calls [`session/load`](/protocol/v1/session-setup#loading-sessions) with the chosen `sessionId` to resume the conversation
+3. Client calls [`session/load`](03-session-setup.md#loading-sessions) with the chosen `sessionId` to resume the conversation

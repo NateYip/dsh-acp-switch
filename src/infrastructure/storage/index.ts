@@ -8,6 +8,25 @@ import { z } from 'zod'
 import { draft } from '../../shared/schemas.js'
 import type { Chat, Binding, Event, StoredEvent } from '../../shared/events.js'
 
+// The same plan, compaction or delegated conversation can continue after a
+// DSH turn ends. Keep patching the first native card for that ACP entity.
+function timelineKey(e: Event) {
+  if (e.sessionUpdate === 'subagent_update') return 'child/' + e.sessionId
+  if (e.childId) return 'child/' + e.childId
+  switch (e.sessionUpdate) {
+    case 'plan_update':
+      return 'plan/' + e.plan.planId
+    case 'plan_removed':
+      return 'plan/' + e.planId
+    case 'compaction_update':
+    case 'compaction_summary_chunk':
+      return 'compaction/' + e.compactionId
+    case 'session_message':
+    case 'session_message_chunk':
+      return 'message/' + e.messageId
+  }
+}
+
 const chatRow = z.object({
   id: z.string(),
   agent: z.string(),
@@ -51,6 +70,7 @@ export class Storage extends AgentStore {
  CREATE TABLE IF NOT EXISTS selected(session TEXT PRIMARY KEY,chat TEXT UNIQUE REFERENCES chats(id) ON DELETE CASCADE,previous TEXT);
  CREATE TABLE IF NOT EXISTS turn_events(session TEXT,turn INTEGER,seq INTEGER PRIMARY KEY REFERENCES events(seq) ON DELETE CASCADE);
  CREATE INDEX IF NOT EXISTS turn_data ON turn_events(session,turn);
+ CREATE TABLE IF NOT EXISTS timeline(chat TEXT,entity TEXT,seq INTEGER REFERENCES turn_events(seq) ON DELETE CASCADE,PRIMARY KEY(chat,entity));
  `)
   }
   close() {
@@ -76,14 +96,14 @@ export class Storage extends AgentStore {
   }
   get(id: string) {
     const row = this.prepare('SELECT * FROM chats WHERE id=?').get(id)
-    check(row, '没有此会话')
+    check(row, 'error.missingSession')
     return chatRow.parse(row)
   }
   create(agent: string, cwd: string, sid: string, title?: string) {
     const id = randomUUID()
     this.prepare(
       'INSERT INTO chats(id,agent,cwd,sid,title,updated) VALUES(?,?,?,?,?,?)',
-    ).run(id, agent, cwd, sid, title || '新对话', Date.now())
+    ).run(id, agent, cwd, sid, title || null, Date.now())
     return this.get(id)
   }
   touch(id: string) {
@@ -92,7 +112,7 @@ export class Storage extends AgentStore {
     ).run(Date.now(), id)
   }
   append(id: string, event: Event) {
-    if (event.sessionUpdate === 'session_info_update') {
+    if (!event.childId && event.sessionUpdate === 'session_info_update') {
       const row = this.get(id)
       this.prepare('UPDATE chats SET title=?,meta=? WHERE id=?').run(
         event.title === undefined ? row.title : event.title,
@@ -133,7 +153,11 @@ export class Storage extends AgentStore {
     this.transaction(() => {
       const existing = this.hasEvents(id)
       for (const event of events)
-        if (!existing || event.sessionUpdate === 'session_info_update')
+        if (
+          !existing ||
+          !capture ||
+          (!event.childId && event.sessionUpdate === 'session_info_update')
+        )
           this.append(id, event)
       if (existing && capture) this.replaceReplay(id, events)
     })
@@ -248,10 +272,14 @@ export class Storage extends AgentStore {
       this.touch(row.id)
     })
   }
-  turns(session: string) {
-    return this.prepare('SELECT DISTINCT turn FROM turn_events WHERE session=?')
-      .all(session)
-      .map((x) => Number(x.turn))
+  turnVersions(session: string): Record<number, number> {
+    return Object.fromEntries(
+      this.prepare(
+        'SELECT turn,MAX(seq) AS latest FROM turn_events WHERE session=? GROUP BY turn',
+      )
+        .all(session)
+        .map((x) => [Number(x.turn), Number(x.latest)]),
+    )
   }
   linked(id?: string, agent?: string | null, cwd?: string, sid?: string) {
     return this.prepare(
@@ -259,11 +287,39 @@ export class Storage extends AgentStore {
     ).get(id ?? null, agent ?? null, cwd ?? null, sid ?? null)?.session as
       string | undefined
   }
-  recordTurn(session: string, turn: number, seq: number) {
+  recordActivity(
+    chat: string,
+    event: Event,
+    seq: number,
+    target?: { session: string; turn: number },
+  ) {
+    const entity = timelineKey(event)
+    if (entity) {
+      const prior = this.prepare(
+        'SELECT session,turn FROM timeline JOIN turn_events USING(seq) WHERE chat=? AND entity=?',
+      ).get(chat, entity)
+      if (prior && (!target || target.session === prior.session)) {
+        target = { session: String(prior.session), turn: Number(prior.turn) }
+      }
+    }
+    if (!target) return
     this.prepare('INSERT OR IGNORE INTO turn_events VALUES(?,?,?)').run(
-      session,
-      turn,
+      target.session,
+      target.turn,
       seq,
     )
+    if (entity) {
+      if (event.sessionUpdate === 'plan_removed')
+        this.prepare('DELETE FROM timeline WHERE chat=? AND entity=?').run(
+          chat,
+          entity,
+        )
+      else
+        this.prepare('INSERT OR IGNORE INTO timeline VALUES(?,?,?)').run(
+          chat,
+          entity,
+          seq,
+        )
+    }
   }
 }

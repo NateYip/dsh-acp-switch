@@ -53,6 +53,7 @@ interface Hooks {
   'agent/disposed': { agent: Agent }
 }
 export interface Host {
+  subprocess?: import('../infrastructure/acp/terminal-login.js').TerminalProvider
   llm: { registerAdapter(providers: string[], adapter: Adapter): void }
   tools: { register(tool: ReturnType<Suggestions['tool']>): void }
   on<K extends keyof Hooks>(

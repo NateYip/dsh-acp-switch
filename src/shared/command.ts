@@ -1,3 +1,4 @@
+import { problem } from './check.js'
 import Fuse from 'fuse.js'
 import type { Preset } from './events.js'
 // An argv editor, not a shell. No expansion of $variables, substitutions or pipes.
@@ -35,14 +36,13 @@ export function parseCommand(line: string) {
       word += line[++i]
       continue
     }
-    if (!quote && /[|;&><\x60]/.test(c))
-      throw Error('只需填写启动命令和参数，不支持管道或重定向')
+    if (!quote && /[|;&><\x60]/.test(c)) throw problem('error.shell')
     word += c
   }
-  if (quote) throw Error('启动命令里的引号没有闭合')
+  if (quote) throw problem('error.quote')
   flush()
   const [command, ...args] = words
-  if (!command) throw Error('请填写启动命令')
+  if (!command) throw problem('error.command')
   return { command, args }
 }
 export function formatCommand({

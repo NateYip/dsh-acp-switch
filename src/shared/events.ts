@@ -1,5 +1,7 @@
 import type * as acp from '@agentclientprotocol/sdk'
 import type { Agent, Reference } from './schemas.js'
+import type { MessageKey } from './check.js'
+import type { Preferences } from './preferences.js'
 
 export interface Chat {
   id: string
@@ -24,11 +26,17 @@ export type Part = acp.ContentBlock & {
 export type TerminalEvent = acp.TerminalOutputResponse & {
   sessionUpdate: 'terminal'
   terminalId: string
+  command?: string
+  cwd?: string
 }
-export type Event =
+export type Event = { childId?: string } & (
   | acp.SessionUpdate
   | TerminalEvent
-  | { sessionUpdate: 'notice'; message: string }
+  | {
+      sessionUpdate: 'notice'
+      message: string
+      messageKey?: 'error.externalComplete'
+    }
   | {
       sessionUpdate: 'user'
       text: string
@@ -38,6 +46,28 @@ export type Event =
     }
   | { sessionUpdate: 'stop'; stopReason: acp.StopReason | 'error' }
   | { sessionUpdate: 'cancelling' }
+)
+export type LiveNotice = Pick<
+  acp.Notice,
+  'severity' | 'title' | 'description'
+> & {
+  id: string
+  childId?: string
+}
+export type Child = {
+  id: string
+  parent: string
+  title?: string | null
+  description?: string | null
+  state?: string
+  reason?: string
+  cancelKey?: string
+  cancelling?: boolean
+  cwd?: string | null
+  additionalDirectories?: string[] | null
+  config?: string[]
+  booleanConfig?: Record<number, { name: string; value: boolean }>
+}
 export type StoredEvent = Event & { seq: number }
 export type Publish = (event: Event, seq: number) => void
 export type Answer = {
@@ -127,9 +157,14 @@ export type Question = { id: string } & (
       )
     }
 )
-export type VisibleQuestion = Question & { agent: string; cwd: string }
+export type VisibleQuestion = Question & {
+  agent: string
+  cwd: string
+  child?: string
+}
 export type GatewayMode = 'environment' | 'off' | 'local'
 export type Menu = {
+  preferences?: Preferences
   agents: AgentSummary[]
   chats?: Chat[]
   questions: VisibleQuestion[]
@@ -140,11 +175,18 @@ export type Menu = {
   proposal?: Proposal | null
   activeTurn: number | null
   turns: number[]
+  turnVersions: Record<number, number>
   gateway?: string
+  gatewayKey?: MessageKey
+  gatewayName?: string
   gatewayMode: GatewayMode
   active: boolean
   busy: boolean
   notice?: string | null
+  noticeKey?: MessageKey
+  notices?: LiveNotice[]
+  children?: Child[]
+  terminalLoginKey?: string
   commandRevision: string | null
   availableCommands?: acp.AvailableCommand[]
   auth?: acp.AuthStatusResponse | null

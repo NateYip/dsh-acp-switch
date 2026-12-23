@@ -1,8 +1,19 @@
 import type { Host } from './dsh.js'
 import type { NativeBridge } from './bridge.js'
-import { codeOf, messageOf } from '../shared/check.js'
+import { AcpError, check, codeOf, problem } from '../shared/check.js'
+import type { PreferenceStore } from './preferences.js'
 import { parseCall, type Payload } from '../shared/contracts.js'
 import { ZodError } from 'zod'
+
+function failure(e: Error) {
+  return {
+    ok: false as const,
+    error:
+      e instanceof AcpError
+        ? { code: e.code, message: e.message, details: e.params }
+        : { code: 'acp/error', message: e.message, details: {} },
+  }
+}
 
 export function registerRpc(
   ctx: Host,
@@ -10,38 +21,56 @@ export function registerRpc(
   control: (
     action: Payload<'gateway'>['action'],
   ) => Promise<string | undefined>,
+  preferences: PreferenceStore,
 ) {
   ctx.connection.rpc.handle(
     '/acp-switch',
     async (method, data, signal, peer) => {
       if (peer?.principal?.kind !== 'owner')
-        return {
-          ok: false,
-          error: { code: 'acp/forbidden', message: '仅限所有者', details: {} },
-        }
+        return failure(problem('error.forbidden'))
       try {
         signal.throwIfAborted()
         const call = parseCall(method, data)
-        const value =
-          call[0] === 'gateway'
-            ? await control(call[1].action)
-            : await bridge.execute(call, signal)
+        let value: unknown
+        if (call[0] === 'settings') {
+          const { service } = bridge
+          const status = service.gatewayStatus
+          value = {
+            agents: service.db.agents,
+            preferences: preferences.get(),
+            gateway: service.gateway,
+            gatewayKey: status.key,
+            gatewayName: status.key ? status.name : undefined,
+            gatewayMode: service.gatewayMode,
+          }
+        } else if (call[0] === 'savePreferences') {
+          const { next, previous } = call[1]
+          if (next.defaultAgent) bridge.db.agent(next.defaultAgent)
+          await preferences.save(next, previous)
+        } else if (call[0] === 'gateway') {
+          value = await control(call[1].action)
+        } else {
+          if (call[0] === 'removeAgent')
+            check(
+              call[1].agent !== preferences.get().defaultAgent,
+              'error.defaultAgent',
+            )
+          value = await bridge.execute(call, signal)
+          if (call[0] === 'menu')
+            value = { ...(value as object), preferences: preferences.get() }
+        }
         return { ok: true, value: JSON.parse(JSON.stringify(value ?? null)) }
       } catch (e) {
         const code = codeOf(e)
-        const message =
-          method === 'secret'
-            ? '钥匙串操作失败'
-            : code === -32000
-              ? '请先完成 Agent 登录'
-              : code === -32800
-                ? 'Agent 请求超时或已取消'
-                : typeof code === 'number' && code < 0
-                  ? 'Agent 请求失败 (' + code + ')'
-                  : e instanceof ZodError
-                    ? '参数格式不正确'
-                    : messageOf(e)
-        return { ok: false, error: { code: 'acp/error', message, details: {} } }
+        if (method === 'secret') return failure(problem('error.keychain'))
+        if (method === 'loginIO')
+          return failure(problem('error.terminalUnavailable'))
+        if (code === -32000) return failure(problem('error.loginRequired'))
+        if (code === -32800) return failure(problem('error.agentTimeout'))
+        if (typeof code === 'number' && code < 0)
+          return failure(problem('error.agentRequest', { name: String(code) }))
+        if (e instanceof ZodError) return failure(problem('error.params'))
+        return failure(e instanceof Error ? e : problem('error.unknown'))
       }
     },
   )

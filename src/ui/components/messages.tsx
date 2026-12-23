@@ -1,3 +1,4 @@
+import { t, language } from '../locales/index.js'
 import type {
   Part,
   TerminalEvent,
@@ -7,42 +8,68 @@ import type {
 } from '../../shared/events.js'
 import type { Params } from '../../shared/contracts.js'
 import type { Channel, OpenFile } from '../types.js'
-import { project, type ToolItem } from '../adapters/project-events.js'
-import { diffLines } from 'diff'
-import { useMemo } from 'react'
-import React, { useState, useEffect, useRef } from 'react'
+import { followsFiles, usePreference } from '../hooks/use-session.js'
+import {
+  project,
+  transcripts,
+  type ToolItem,
+} from '../adapters/project-events.js'
+import { CommandOutput, Difference, FileRead, Terminal } from './tool-blocks.js'
+import { cardActions, type RenderApproval } from '../adapters/approval.js'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Button,
   Input,
   Checkbox,
+  DisclosureRow,
   MarkdownText,
   StateDot,
   Menu,
+  IconApiOutlineRegular as ExecuteIcon,
+  IconBrowseOutlineRegular as ReadIcon,
   IconChevronDownOutlineRegular as Down,
+  IconCodeOutlineRegular as ThinkIcon,
+  IconEditOutlineRegular as EditIcon,
+  IconSearchOutlineRegular as SearchIcon,
+  IconSparkleRegular as DefaultToolIcon,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-const labels = {
-  code: { copyLabel: '复制', copiedLabel: '已复制' },
-  footnotes: '脚注',
+const labels = () => ({
+  code: { copyLabel: t('message.copy'), copiedLabel: t('message.copied') },
+  footnotes: t('message.footnotes'),
+})
+const statuses = new Map([
+  ['pending', 'message.pending'],
+  ['in_progress', 'message.progress'],
+  ['completed', 'message.completed'],
+  ['failed', 'message.failed'],
+  ['cancelled', 'message.cancelled'],
+] as const)
+const reasons = new Map([
+  ['max_tokens', 'message.maxTokens'],
+  ['max_turn_requests', 'message.maxTurns'],
+  ['refusal', 'message.refused'],
+  ['cancelled', 'message.cancelled'],
+  ['error', 'message.executionFailed'],
+] as const)
+function translated(
+  map: ReadonlyMap<string, Parameters<typeof t>[0]>,
+  value: string,
+) {
+  const key = map.get(value)
+  return key && t(key)
 }
-const status: Record<string, string> = {
-  pending: '等待中',
-  in_progress: '进行中',
-  completed: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
-}
-const reasons: Record<string, string> = {
-  max_tokens: '达到输出长度上限',
-  max_turn_requests: '达到单轮请求上限',
-  refusal: 'Agent 拒绝了请求',
-  cancelled: '已取消',
-  error: '执行失败',
-}
+const status = (value: string) => translated(statuses, value)
+const reason = (value: string) => translated(reasons, value)
 
 function Block({ b }: { b: Part }) {
   if (b.type === 'text')
     return (
-      <MarkdownText text={b.text} labels={labels} variant="compact" omitHtml />
+      <MarkdownText
+        text={b.text}
+        labels={labels()}
+        variant="compact"
+        omitHtml
+      />
     )
   if (
     b.type === 'image' &&
@@ -50,7 +77,7 @@ function Block({ b }: { b: Part }) {
   )
     return (
       <img
-        alt={b.name || '图片'}
+        alt={b.name || t('message.image')}
         src={'data:' + b.mimeType + ';base64,' + b.data}
       />
     )
@@ -61,144 +88,229 @@ function Block({ b }: { b: Part }) {
     <details>
       <summary>
         {b.name || r.uri || b.type}
-        {b.start ? ' · L' + b.start + '–' + (b.end || '末行') : ''}
+        {b.start
+          ? ' · L' + b.start + '–' + (b.end || t('message.lastLine'))
+          : ''}
       </summary>
       <small>
         {r.uri} {r.mimeType}
       </small>
-      {'text' in r && r.text && <pre>{r.text}</pre>}
+      {'text' in r && r.text && (
+        <FileRead text={r.text} path={b.name || r.uri} line={b.start} />
+      )}
       {'blob' in r && r.blob && (
         <a
           download={b.name || 'attachment'}
           href={'data:application/octet-stream;base64,' + r.blob}
         >
-          下载附件
+          {t('message.attachment')}
         </a>
       )}
     </details>
   )
 }
-function Difference({
-  before,
-  after,
-}: {
-  before?: string | null
-  after: string
-}) {
-  const parts = useMemo(
-    () =>
-      (before?.length ?? 0) + after.length < 500000
-        ? diffLines(before ?? '', after, { timeout: 40, maxEditLength: 2000 })
-        : undefined,
-    [before, after],
-  )
-  if (!parts)
-    return (
-      <>
-        <pre className="minus">{before}</pre>
-        <pre className="plus">{after}</pre>
-      </>
-    )
-  return (
-    <pre>
-      {parts.map((part, i) => (
-        <span
-          key={i}
-          className={part.added ? 'plus' : part.removed ? 'minus' : undefined}
-        >
-          {part.value}
-        </span>
-      ))}
-    </pre>
-  )
+function toolIcon(kind?: string | null) {
+  switch (kind) {
+    case 'read':
+      return <ReadIcon size={14} />
+    case 'edit':
+    case 'delete':
+    case 'move':
+      return <EditIcon size={14} />
+    case 'search':
+    case 'fetch':
+      return <SearchIcon size={14} />
+    case 'execute':
+      return <ExecuteIcon size={14} />
+    case 'think':
+      return <ThinkIcon size={14} />
+    default:
+      return <DefaultToolIcon size={14} />
+  }
 }
+
 function Tool({
-  item: t,
+  item: tool,
   terminals,
+  live,
   open,
 }: {
+  live: boolean
   item: ToolItem
   terminals: Map<string, TerminalEvent>
   open: (path: string, line?: number | null) => void
 }) {
+  const [expanded, setExpanded] = useState(false)
+  const textOutput = (text: string, key: number | string) => {
+    if (tool.kind === 'read')
+      return (
+        <FileRead
+          key={key}
+          text={text}
+          path={tool.locations?.[0]?.path}
+          line={tool.locations?.[0]?.line ?? 1}
+        />
+      )
+    if (tool.kind === 'execute')
+      return (
+        <CommandOutput
+          key={key}
+          title={tool.title || t('message.execute')}
+          output={text}
+        />
+      )
+    return <Block key={key} b={{ type: 'text', text }} />
+  }
+  const pending =
+    !tool.status || tool.status === 'in_progress' || tool.status === 'pending'
+  const running = live && pending
+  const hasDetails = !!(
+    tool.locations?.length ||
+    tool.rawInput != null ||
+    tool.content?.length ||
+    tool.rawOutput != null
+  )
+  const badge =
+    !live && pending ? (
+      <span className="acp-tool-status">{t('message.unconfirmed')}</span>
+    ) : tool.status === 'failed' ? (
+      <span className="acp-tool-status acp-error">{status('failed')}</span>
+    ) : tool.status === 'cancelled' ? (
+      <span className="acp-tool-status">{status('cancelled')}</span>
+    ) : null
   return (
-    <details className="acp-tool">
-      <summary>
-        <StateDot
-          state={
-            t.status === 'completed'
-              ? 'done'
-              : t.status === 'failed'
-                ? 'error'
-                : t.status === 'in_progress'
-                  ? 'ongoing'
-                  : 'idle'
-          }
-        />{' '}
-        {t.title || t.kind || '工具调用'} · {status[t.status ?? ''] || '等待中'}
-      </summary>
-      {t.locations?.map((l, i) => (
-        <Button
-          size="sm"
-          type="button"
-          className="acp-path"
-          key={i}
-          onClick={() => open(l.path, l.line)}
-        >
-          {l.path}
-          {l.line ? ':' + l.line : ''}
-        </Button>
-      ))}
-      {t.rawInput != null && <pre>{JSON.stringify(t.rawInput, null, 2)}</pre>}
-      {t.content?.map((c, i) =>
-        c.type === 'content' ? (
-          <Block b={c.content} key={i} />
-        ) : c.type === 'diff' ? (
-          <div key={i}>
+    <DisclosureRow
+      className="acp-tool"
+      icon={toolIcon(tool.kind)}
+      title={tool.title || tool.kind || t('message.tool')}
+      open={expanded}
+      expandable={hasDetails}
+      onToggle={() => setExpanded((v) => !v)}
+      running={running}
+      expandOnRowClick
+      previewChevron={hasDetails}
+      keepContentWhenOpen
+      collapsedContent={badge}
+    >
+      {hasDetails && (
+        <div className="acp-tool-body">
+          {tool.locations?.map((l, i) => (
             <Button
               size="sm"
-              className="acp-path"
               type="button"
-              onClick={() => open(c.path)}
+              className="acp-path"
+              key={i}
+              onClick={() => open(l.path, l.line)}
             >
-              {c.path}
+              {l.path}
+              {l.line ? ':' + l.line : ''}
             </Button>
-            <Difference before={c.oldText} after={c.newText} />
-          </div>
-        ) : c.type === 'session' ? (
-          <small key={i}>{c.sessionId}</small>
-        ) : (
-          <Terminal key={i} t={terminals.get(c.terminalId)} id={c.terminalId} />
-        ),
+          ))}
+          {tool.rawInput != null && (
+            <pre>{JSON.stringify(tool.rawInput, null, 2)}</pre>
+          )}
+          {tool.content?.map((c, i) =>
+            c.type === 'content' ? (
+              c.content.type === 'text' ? (
+                textOutput(c.content.text, i)
+              ) : (
+                <Block b={c.content} key={i} />
+              )
+            ) : c.type === 'diff' ? (
+              <div key={i}>
+                <Button
+                  size="sm"
+                  className="acp-path"
+                  type="button"
+                  onClick={() => open(c.path)}
+                >
+                  {c.path}
+                </Button>
+                <Difference
+                  path={c.path}
+                  before={c.oldText}
+                  after={c.newText}
+                />
+              </div>
+            ) : c.type === 'session' ? (
+              <small key={i}>{c.sessionId}</small>
+            ) : (
+              <Terminal
+                live={live}
+                key={i}
+                t={terminals.get(c.terminalId)}
+                id={c.terminalId}
+              />
+            ),
+          )}
+          {tool.rawOutput != null &&
+            (!tool.content?.length &&
+            typeof tool.rawOutput === 'string' &&
+            (tool.kind === 'read' || tool.kind === 'execute') ? (
+              textOutput(tool.rawOutput, 'output')
+            ) : (
+              <pre>{JSON.stringify(tool.rawOutput, null, 2)}</pre>
+            ))}
+        </div>
       )}
-      {t.rawOutput != null && <pre>{JSON.stringify(t.rawOutput, null, 2)}</pre>}
-    </details>
+    </DisclosureRow>
   )
 }
-function Terminal({ t, id }: { t?: TerminalEvent; id: string }) {
-  return (
-    <div>
-      {t?.truncated && <small>仅显示末尾输出</small>}
-      <pre>{t?.output ?? id}</pre>
-      {t?.exitStatus && (
-        <small>已退出 · {t.exitStatus.signal || t.exitStatus.exitCode}</small>
-      )}
-    </div>
-  )
-}
-export function Activity({
-  events,
-  bus,
-  history = false,
-  live = false,
-  openFile,
-}: {
+type ActivityProps = {
   events: StoredEvent[]
   bus: Channel
   history?: boolean
   live?: boolean
   openFile?: OpenFile
-}) {
+}
+export function Activity(props: ActivityProps) {
+  const showChildren = usePreference(props.bus, 'showChildren')
+  const { root, children, labels } = useMemo(
+    () => transcripts(props.events),
+    [props.events],
+  )
+  return (
+    <>
+      <Transcript {...props} events={root} />
+      {showChildren &&
+        [...children].map(([id, events]) => {
+          const node = labels.get(id)
+          const current =
+            props.live &&
+            ['running', 'requires_action'].includes(node?.state ?? '')
+          return (
+            <details className="acp-child" key={id}>
+              <summary>
+                {t('message.child')} · {node?.title || id}
+                {node?.parent &&
+                  ' · ' +
+                    t('message.from', {
+                      name: labels.get(node.parent)?.title || node.parent,
+                    })}
+              </summary>
+              <Transcript
+                {...props}
+                live={!!current}
+                events={events}
+                subject={id}
+              />
+            </details>
+          )
+        })}
+    </>
+  )
+}
+
+export function Transcript({
+  subject,
+  events,
+  bus,
+  history = false,
+  live = false,
+  openFile,
+}: ActivityProps & { subject?: string }) {
+  const follow = usePreference(bus, 'follow')
+  const showUsage = usePreference(bus, 'showUsage')
   const last = useRef<string | undefined>(undefined)
   const open = (path: string, line?: number | null) =>
     openFile
@@ -210,7 +322,7 @@ export function Activity({
   const location =
     located && 'locations' in located ? located.locations?.at(-1) : undefined
   useEffect(() => {
-    if (!live || !location || !bus.get().follow) return
+    if (subject || !live || !location || !follow) return
     const { path, line } = location
     const key = path + ':' + line
     if (last.current === key) return
@@ -220,7 +332,7 @@ export function Activity({
         bus
           .request('follow', { path })
           .then((file) => {
-            if (!stale && file && bus.get().follow) {
+            if (!stale && file && followsFiles(bus.get())) {
               last.current = key
               bus.openFile(file, line ?? undefined)
             }
@@ -232,9 +344,14 @@ export function Activity({
       stale = true
       clearTimeout(timer)
     }
-  }, [live, bus, location?.path, location?.line])
+  }, [subject, live, bus, follow, location?.path, location?.line])
 
   const { items, terminals } = useMemo(() => project(events), [events])
+  const locale = language()
+  const numbers = useMemo(
+    () => new Intl.NumberFormat(locale, { maximumSignificantDigits: 21 }),
+    [locale],
+  )
   const plan = items.findLast((e) => e.sessionUpdate === 'plan')
   const usage = items.findLast((e) => e.sessionUpdate === 'usage_update')
   return (
@@ -244,39 +361,117 @@ export function Activity({
           case 'tool_call':
           case 'tool_call_update':
             return (
-              <Tool key={e.seq} item={e} terminals={terminals} open={open} />
+              <Tool
+                live={live}
+                key={e.seq}
+                item={e}
+                terminals={terminals}
+                open={open}
+              />
+            )
+          case 'plan_update':
+            return (
+              <section key={e.seq} className="acp-tint">
+                <strong>
+                  {t('message.plan')} · {e.plan.planId}
+                </strong>
+                {e.plan.type === 'markdown' ? (
+                  <>
+                    {e.plan.path && (
+                      <Button
+                        size="sm"
+                        className="acp-path"
+                        onClick={() => {
+                          if (e.plan.type === 'markdown' && e.plan.path)
+                            open(e.plan.path)
+                        }}
+                      >
+                        {e.plan.path}
+                      </Button>
+                    )}
+                    <Block b={{ type: 'text', text: e.plan.content }} />
+                  </>
+                ) : (
+                  <ol>
+                    {e.plan.entries.map((entry, i) => (
+                      <li key={i}>
+                        {status(entry.status) ?? entry.status} · {entry.content}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            )
+          case 'session_message':
+            return (
+              <section key={e.seq} className="acp-tint">
+                <small>
+                  {t('message.session')} ·{' '}
+                  {e.senderSessionId === subject && subject
+                    ? t('message.current')
+                    : (e.senderSessionId ?? t('message.source'))}{' '}
+                  →{' '}
+                  {e.recipientSessionId === subject && subject
+                    ? t('message.current')
+                    : (e.recipientSessionId ?? t('message.target'))}
+                </small>
+                {e.content?.map((b, i) => (
+                  <Block b={b} key={i} />
+                ))}
+              </section>
+            )
+          case 'compaction_update':
+            return (
+              <details key={e.seq}>
+                <summary>
+                  {t('message.compact')} ·{' '}
+                  {status(e.status) ??
+                    t('message.unknown', { status: e.status })}
+                </summary>
+                {e.error && <p className="acp-error">{e.error}</p>}
+                {e.summary?.map((b, i) => (
+                  <Block key={i} b={b} />
+                ))}
+                {!e.summary?.length && !e.error && (
+                  <small>{t('message.noSummary')}</small>
+                )}
+              </details>
             )
           case 'plan':
-            if (!history && e !== plan) return null
+            if (e !== plan) return null
             return (
               <ol key={e.seq}>
                 {e.entries.map((x, i) => (
                   <li key={i}>
-                    {status[x.status] || x.status} · {x.content}
+                    {status(x.status) || x.status} · {x.content}
                   </li>
                 ))}
               </ol>
             )
           case 'usage_update':
-            if (!history && e !== usage) return null
+            if (!showUsage || (!history && e !== usage)) return null
             return (
               <small key={e.seq}>
-                上下文 {e.used} / {e.size}{' '}
-                {e.cost && e.cost.amount + ' ' + e.cost.currency}
+                {t('message.context')} {numbers.format(e.used)} /{' '}
+                {numbers.format(e.size)}{' '}
+                {e.cost &&
+                  numbers.format(e.cost.amount) + ' ' + e.cost.currency}
               </small>
             )
           case 'notice':
             return (
               <small key={e.seq}>
                 {'message' in e
-                  ? e.message
+                  ? e.messageKey === 'error.externalComplete'
+                    ? t(e.messageKey)
+                    : e.message
                   : [e.title, e.description].filter(Boolean).join(' · ')}
               </small>
             )
           case 'user':
             return (
               <section className="acp-tint" key={e.seq}>
-                <small>你</small>
+                <small>{t('message.you')}</small>
                 {e.prompt_parts.map((b, i) => (
                   <Block key={i} b={b} />
                 ))}
@@ -284,14 +479,16 @@ export function Activity({
             )
           case 'stop':
             return e.stopReason === 'end_turn' ? null : (
-              <small key={e.seq}>{reasons[e.stopReason] || e.stopReason}</small>
+              <small key={e.seq}>{reason(e.stopReason) || e.stopReason}</small>
             )
           case 'cancelling':
-            return live ? <small key={e.seq}>正在停止…</small> : null
+            return live ? (
+              <small key={e.seq}>{t('message.stopping')}</small>
+            ) : null
           case 'agent_thought_chunk':
             return (
               <details key={e.seq}>
-                <summary>思考</summary>
+                <summary>{t('message.thinking')}</summary>
                 {e.blocks.map((b, i) => (
                   <Block key={i} b={b} />
                 ))}
@@ -303,7 +500,9 @@ export function Activity({
               <div key={e.seq}>
                 {history && (
                   <small>
-                    {e.sessionUpdate === 'user_message_chunk' ? '你' : 'Agent'}
+                    {e.sessionUpdate === 'user_message_chunk'
+                      ? t('message.you')
+                      : 'Agent'}
                   </small>
                 )}
                 {e.blocks.map((b, i) => (
@@ -318,13 +517,98 @@ export function Activity({
     </div>
   )
 }
+function permissionLabel(kind: string) {
+  switch (kind) {
+    case 'allow_once':
+      return t('message.allow')
+    case 'allow_always':
+      return t('message.allowAlways')
+    case 'reject_once':
+      return t('message.rejectOnce')
+    case 'reject_always':
+      return t('message.rejectAlways')
+    default:
+      return kind
+  }
+}
+
+function stripTicks(text?: string | null) {
+  if (!text) return ''
+  const trimmed = text.trim()
+  return trimmed.length >= 2 &&
+    trimmed.startsWith('`') &&
+    trimmed.endsWith('`') &&
+    !trimmed.slice(1, -1).includes('`')
+    ? trimmed.slice(1, -1)
+    : trimmed
+}
+
+function questionSummary(q: VisibleQuestion) {
+  if (q.kind === 'permission') {
+    const command = stripTicks(q.params.toolCall.title)
+    const detail = (q.params.toolCall.content ?? [])
+      .map((c) =>
+        c.type === 'content' && c.content.type === 'text' ? c.content.text : '',
+      )
+      .filter(Boolean)
+      .join(' · ')
+    return { command, detail }
+  }
+  if (q.kind === 'local') {
+    const p = q.params
+    const command =
+      'path' in p
+        ? `${p.method} ${p.path}`
+        : `${p.command}${p.args?.length ? ' ' + p.args.join(' ') : ''}`
+    return { command, detail: '' }
+  }
+  return { command: '', detail: 'message' in q.params ? q.params.message : '' }
+}
+
 export function Question({
   q,
   respond,
+  renderFactorySlot,
+  canAnswer,
 }: {
   q: VisibleQuestion
-  respond: (response: Omit<Params<'answer'>, 'request'>) => void
+  renderFactorySlot?: RenderApproval
+  canAnswer: () => boolean
+  respond: (
+    response: Omit<Params<'answer'>, 'request'>,
+    native?: boolean,
+  ) => Promise<void>
 }) {
+  const [submitting, setSubmitting] = useState(false)
+  const actions = cardActions(q, (answer) => respond(answer, true))
+  const { command, detail } = questionSummary(q)
+  const scope = [q.agent, q.child, q.cwd].filter(Boolean).join(' · ')
+  const nativeDescription = [command, detail, scope].filter(Boolean).join('\n')
+  const nativeCard =
+    actions && renderFactorySlot
+      ? renderFactorySlot(
+          'conversation.approval.card',
+          {
+            requestKey: q.id,
+            title:
+              q.kind === 'permission'
+                ? t('message.allowTool')
+                : t('message.allowLocal'),
+            description: nativeDescription,
+            canAnswer,
+            ...actions,
+          },
+          { fallback: null },
+        )
+      : null
+  if (nativeCard)
+    return <div className="acp-ui acp-native-approval">{nativeCard}</div>
+
+  const answer = (payload: Omit<Params<'answer'>, 'request'>) => {
+    if (submitting || !canAnswer()) return
+    setSubmitting(true)
+    void respond(payload).catch(() => setSubmitting(false))
+  }
   const p = q.params
   const schema =
     'mode' in p && p.mode === 'form' ? p.requestedSchema : undefined
@@ -350,93 +634,176 @@ export function Question({
             ? value === 'true'
             : Number(value)
     }
-    respond({ action: 'accept', content })
+    answer({ action: 'accept', content })
   }
+  const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return
+    if (
+      (e.target as Element).closest(
+        'input, textarea, select, [contenteditable="true"]',
+      )
+    )
+      return
+    e.preventDefault()
+    answer({ action: 'cancel' })
+  }
+  const rawPayload = q.kind === 'permission' ? q.params.toolCall : p
   return (
-    <section className="acp-question">
-      <strong>
-        {q.agent} ·{' '}
-        {q.kind === 'permission'
-          ? '请求授权'
-          : q.kind === 'local'
-            ? '请求本机操作'
-            : '请求信息'}
-      </strong>
-      <small>
-        {q.cwd} {p.sessionId}
-      </small>
-      <p>
-        {'message' in p
-          ? p.message
-          : 'toolCall' in p
-            ? p.toolCall.title
-            : p.method}
-      </p>
-      {q.kind === 'permission' ? (
-        <>
-          <pre>{JSON.stringify(q.params.toolCall, null, 2)}</pre>
-          {q.params.options.map((o) => (
-            <Button
-              size="sm"
-              key={o.optionId}
-              onClick={() => respond({ optionId: o.optionId })}
-            >
-              {o.name} · {o.kind}
-            </Button>
-          ))}
-        </>
-      ) : (
-        <>
-          {schema ? (
-            <form onSubmit={submit}>
-              <small>请勿填写密码、支付信息或密钥。</small>
-              {Object.entries(schema.properties).map(([n, s]) => (
-                <Field
-                  key={n}
-                  name={n}
-                  s={s}
-                  required={schema.required?.includes(n)}
-                />
-              ))}
-              <Button size="sm" type="submit" variant="primary">
-                提交
-              </Button>
-            </form>
-          ) : url ? (
-            <>
-              <b>目标域名 {url.host}</b>
-              <pre dir="ltr">{'url' in p ? p.url : ''}</pre>
-              {url.hostname.includes('xn--') && (
-                <strong className="acp-error">
-                  该地址包含国际化域名，请确认拼写
-                </strong>
-              )}
-              <small>请核对完整地址，注意相似字符和 xn-- 域名。</small>
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href={url.href}
-                onClick={() => respond({ action: 'accept' })}
+    <section
+      className="acp-ui acp-question acp-card"
+      onKeyDown={onKeyDown}
+      aria-busy={submitting}
+    >
+      <div className="acp-card-strip">
+        <StateDot state={submitting ? 'ongoing' : 'warning'} />
+        <span>
+          {q.agent} ·{' '}
+          {q.kind === 'permission'
+            ? t('message.permission')
+            : q.kind === 'local'
+              ? t('message.local')
+              : t('message.info')}
+        </span>
+      </div>
+      <div className="acp-card-body" tabIndex={0}>
+        <div className="acp-card-title">
+          {q.kind === 'permission'
+            ? t('message.allowTool')
+            : q.kind === 'local'
+              ? t('message.allowLocal')
+              : 'message' in p
+                ? p.message
+                : t('message.info')}
+        </div>
+        {command && <code className="acp-card-cmd">{command}</code>}
+        {detail && q.kind !== 'elicitation' && (
+          <p className="acp-card-desc">{detail}</p>
+        )}
+        <small>
+          {q.child && t('message.child') + ' · ' + q.child + ' · '}
+          {q.cwd}
+        </small>
+        {q.kind === 'permission' || q.kind === 'local' ? (
+          <details className="acp-raw-detail">
+            <summary>{t('message.details')}</summary>
+            <pre>{JSON.stringify(rawPayload, null, 2)}</pre>
+          </details>
+        ) : schema ? (
+          <form id={'acp-form-' + q.id} onSubmit={submit}>
+            <small>{t('message.warning')}</small>
+            {Object.entries(schema.properties).map(([n, s]) => (
+              <Field
+                key={n}
+                name={n}
+                s={s}
+                required={schema.required?.includes(n)}
+              />
+            ))}
+          </form>
+        ) : url ? (
+          <>
+            <b>
+              {t('message.domain')} {url.host}
+            </b>
+            <pre dir="ltr">{'url' in p ? p.url : ''}</pre>
+            {url.hostname.includes('xn--') && (
+              <strong className="acp-error">{t('message.idn')}</strong>
+            )}
+            <small>{t('message.verify')}</small>
+          </>
+        ) : (
+          <details className="acp-raw-detail">
+            <summary>{t('message.details')}</summary>
+            <pre>{JSON.stringify(p, null, 2)}</pre>
+          </details>
+        )}
+      </div>
+      <div className="acp-card-actions">
+        <Button
+          size="sm"
+          variant="toolbar"
+          disabled={submitting}
+          onClick={() => answer({ action: 'cancel' })}
+        >
+          {t('message.cancel')}
+        </Button>
+        <div className="acp-actions acp-permissions">
+          {q.kind === 'permission' ? (
+            q.params.options.map((o) => (
+              <Button
+                size="sm"
+                key={o.optionId}
+                title={permissionLabel(o.kind)}
+                variant={o.kind === 'allow_once' ? 'primary' : 'outline'}
+                disabled={submitting}
+                onClick={() => answer({ optionId: o.optionId })}
               >
-                同意并打开链接 ↗
-              </a>
+                {o.name || permissionLabel(o.kind)}
+              </Button>
+            ))
+          ) : q.kind === 'local' ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => answer({ action: 'decline' })}
+              >
+                {t('message.decline')}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={submitting}
+                onClick={() => answer({ action: 'accept' })}
+              >
+                {t('message.allow')}
+              </Button>
             </>
           ) : (
             <>
-              <pre>{JSON.stringify(p, null, 2)}</pre>
-              <Button size="sm" onClick={() => respond({ action: 'accept' })}>
-                允许本次操作
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => answer({ action: 'decline' })}
+              >
+                {t('message.decline')}
               </Button>
+              {schema ? (
+                <Button
+                  size="sm"
+                  type="submit"
+                  form={'acp-form-' + q.id}
+                  variant="primary"
+                  disabled={submitting}
+                >
+                  {t('message.submit')}
+                </Button>
+              ) : url ? (
+                <a
+                  className="acp-open-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={url.href}
+                  onClick={() => answer({ action: 'accept' })}
+                >
+                  {t('message.open')}
+                </a>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={submitting}
+                  onClick={() => answer({ action: 'accept' })}
+                >
+                  {t('message.allow')}
+                </Button>
+              )}
             </>
           )}
-          <Button size="sm" onClick={() => respond({ action: 'decline' })}>
-            拒绝
-          </Button>
-        </>
-      )}
-      <Button size="sm" onClick={() => respond({ action: 'cancel' })}>
-        取消
-      </Button>
+        </div>
+      </div>
     </section>
   )
 }
@@ -459,8 +826,8 @@ function Field({
     | undefined =
     s.type === 'boolean'
       ? [
-          { const: 'true', title: '是' },
-          { const: 'false', title: '否' },
+          { const: 'true', title: t('message.yes') },
+          { const: 'false', title: t('message.no') },
         ]
       : list.oneOf ||
         list.anyOf ||
@@ -506,7 +873,7 @@ function Field({
             compact
             maxVisibleRows={6}
             items={[
-              ...(!required ? [{ id: '', label: '不填写' }] : []),
+              ...(!required ? [{ id: '', label: t('message.skip') }] : []),
               ...opts.map((o) => ({ id: o.const, label: o.title || o.const })),
             ]}
             selectedId={String(value)}
@@ -521,7 +888,8 @@ function Field({
                 variant="outline"
                 onClick={() => show(!opened)}
               >
-                {opts.find((o) => o.const === String(value))?.title || '请选择'}
+                {opts.find((o) => o.const === String(value))?.title ||
+                  t('message.select')}
                 <Down size={12} />
               </Button>
             }

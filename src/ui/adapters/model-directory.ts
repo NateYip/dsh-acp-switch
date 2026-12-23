@@ -1,4 +1,5 @@
 import { modelCatalog, selectionChange } from '../../shared/model-options.js'
+import { language, t } from '../locales/index.js'
 
 import type { Selection } from '../../shared/model-options.js'
 import type { Channel, Directory } from '../types.js'
@@ -49,7 +50,7 @@ export function attachModels(directory: Directory, bus: ModelBus) {
 function bindDirectory(directory: Directory, bus: ModelBus) {
   const { store } = directory
   if (!store?.set || !store.subscribe || !directory.load || !directory.select)
-    throw Error('无法接入 DSH 模型菜单')
+    throw Error(t('session.menuUnavailable'))
   const originalLoad = directory.load
   const originalSelect = directory.select
   const ownLoad = Object.hasOwn(directory, 'load')
@@ -58,6 +59,7 @@ function bindDirectory(directory: Directory, bus: ModelBus) {
     active = true,
     catalog: ReturnType<typeof modelCatalog> | undefined,
     revision: string | undefined,
+    locale: string | undefined,
     chat: string | undefined,
     pending: Selection | null = null
   let writing = false
@@ -75,11 +77,18 @@ function bindDirectory(directory: Directory, bus: ModelBus) {
   const sync = () => {
     const s = bus.get()
     if (!s.selected || !active) return
-    if (chat === s.selected.id && revision === s.config?.revision) return
+    const currentLocale = language()
+    if (
+      chat === s.selected.id &&
+      revision === s.config?.revision &&
+      locale === currentLocale
+    )
+      return
+    locale = currentLocale
     chat = s.selected.id
     revision = s.config?.revision
     const agent = s.agents.find((a) => a.id === s.selected!.agent)
-    catalog = modelCatalog(chat, agent?.name || 'ACP', s.config)
+    catalog = modelCatalog(chat, agent?.name || 'ACP', s.config, t)
     publish()
   }
 
@@ -89,13 +98,13 @@ function bindDirectory(directory: Directory, bus: ModelBus) {
   }
   async function select(selection: Selection): Promise<RpcResult<void>> {
     const s = bus.get()
-    if (s.pending || s.busy || pending) return failure('请在当前任务结束后切换')
+    if (s.pending || s.busy || pending) return failure(t('session.busy'))
     if (!active || !s.selected || chat !== s.selected.id || s.offline)
-      return failure('会话已改变，请重新打开模型菜单')
+      return failure(t('session.changed'))
     if (!s.config || !catalog || !revision)
-      return failure('请从 Agent 菜单重新连接')
+      return failure(t('session.reconnect'))
     try {
-      const change = selectionChange(catalog, s.config, selection)
+      const change = selectionChange(catalog, s.config, selection, t)
       if (!change) return { ok: true, value: undefined }
       pending = selection
       publish()
@@ -106,7 +115,7 @@ function bindDirectory(directory: Directory, bus: ModelBus) {
         true,
       )
     } catch (e) {
-      return failure(e instanceof Error ? e.message : '无法选择模型')
+      return failure(e instanceof Error ? e.message : t('session.selectFailed'))
     } finally {
       pending = null
       publish()

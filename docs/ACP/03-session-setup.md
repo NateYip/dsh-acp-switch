@@ -1,17 +1,14 @@
-> ## Documentation Index
->
-> Fetch the complete documentation index at: https://agentclientprotocol.com/llms.txt
-> Use this file to discover all available pages before exploring further.
+> [ACP v1 index](README.md) · [Original page](https://agentclientprotocol.com/protocol/v1/session-setup) · Links adapted for local reading.
 
 # Session Setup
 
 > Creating and loading sessions
 
-Sessions represent a specific conversation or thread between the [Client](/protocol/v1/overview#client) and [Agent](/protocol/v1/overview#agent). Each session maintains its own context, conversation history, and state, allowing multiple independent interactions with the same Agent.
+Sessions represent a specific conversation or thread between the [Client](00-overview.md#client) and [Agent](00-overview.md#agent). Each session has its own context, conversation history, and state, so one Agent can run several independent sessions.
 
-Before creating a session, Clients **MUST** first complete the [initialization](/protocol/v1/initialization) phase to establish protocol compatibility and capabilities.
+Before creating a session, Clients **MUST** first complete the [initialization](01-initialization.md) phase to establish protocol compatibility and capabilities.
 
-<br />
+If the Agent requires authentication, `session/new` may fail with an `auth_required` error until the Client completes the [authentication flow](02-authentication.md).
 
 ```mermaid theme={null}
 sequenceDiagram
@@ -44,14 +41,12 @@ sequenceDiagram
     Note over Client,Agent: Ready for prompts
 ```
 
-<br />
-
-## Creating a Session
+## Creating a session
 
 Clients create a new session by calling the `session/new` method with:
 
-- The [working directory](#working-directory) for the session
-- A list of [MCP servers](#mcp-servers) the Agent should connect to
+* The [working directory](#working-directory) for the session
+* A list of [MCP servers](#mcp-servers) the Agent should connect to
 
 ```json theme={null}
 {
@@ -84,11 +79,11 @@ The Agent **MUST** respond with a unique [Session ID](#session-id) that identifi
 }
 ```
 
-## Loading Sessions
+## Loading sessions
 
-Agents that support the `loadSession` capability allow Clients to resume previous conversations. This feature enables persistence across restarts and sharing sessions between different Client instances.
+Agents that support the `loadSession` capability allow Clients to resume previous conversations with history replay. This feature enables persistence across restarts and sharing sessions between different Client instances.
 
-### Checking Support
+### Checking support
 
 Before attempting to load a session, Clients **MUST** verify that the Agent supports this capability by checking the `loadSession` field in the `initialize` response:
 
@@ -107,13 +102,13 @@ Before attempting to load a session, Clients **MUST** verify that the Agent supp
 
 If `loadSession` is `false` or not present, the Agent does not support loading sessions and Clients **MUST NOT** attempt to call `session/load`.
 
-### Loading a Session
+### Loading a session
 
 To load an existing session, Clients **MUST** call the `session/load` method with:
 
-- The [Session ID](#session-id) to resume
-- [MCP servers](#mcp-servers) to connect to
-- The [working directory](#working-directory)
+* The [Session ID](#session-id) to resume
+* [MCP servers](#mcp-servers) to connect to
+* The [working directory](#working-directory)
 
 ```json theme={null}
 {
@@ -136,6 +131,17 @@ To load an existing session, Clients **MUST** call the `session/load` method wit
 ```
 
 The Agent **MUST** replay the entire conversation to the Client in the form of `session/update` notifications (like `session/prompt`).
+
+[Session compactions](06-prompt-turn.md#session-compaction) are
+replayed using the same update, chunk, and patch semantics as live delivery.
+The Client's `session.compaction` capability is required for replay as well as
+live delivery.
+
+Live-only [notices](06-prompt-turn.md#session-notices) are not
+conversation history and **SHOULD NOT** be replayed. If the underlying
+condition is still relevant after loading finishes, the Agent **MAY** emit a new
+notice as a new live event, subject to the Client's `session.notices`
+capability.
 
 For example, a user message from the conversation history:
 
@@ -185,17 +191,19 @@ When **all** the conversation entries have been streamed to the Client, the Agen
 {
   "jsonrpc": "2.0",
   "id": 1,
-  "result": null
+  "result": {}
 }
 ```
 
+The response **MAY** also include initial mode, model, or session configuration state when those features are supported by the Agent.
+
 The Client can then continue sending prompts as if the session was never interrupted.
 
-## Resuming Sessions
+## Resuming sessions
 
 Agents that advertise `sessionCapabilities.resume` allow Clients to reconnect to an existing session without replaying the conversation history.
 
-### Checking Support
+### Checking support
 
 Before attempting to resume a session, Clients **MUST** verify that the Agent supports this capability by checking for the `sessionCapabilities.resume` field in the `initialize` response:
 
@@ -216,13 +224,13 @@ Before attempting to resume a session, Clients **MUST** verify that the Agent su
 
 If `sessionCapabilities.resume` is not present, the Agent does not support resuming sessions and Clients **MUST NOT** attempt to call `session/resume`.
 
-### Resuming a Session
+### Resuming a session
 
 To resume an existing session without replaying prior messages, Clients **MUST** call the `session/resume` method with:
 
-- The [Session ID](#session-id) to resume
-- [MCP servers](#mcp-servers) to connect to
-- The [working directory](#working-directory)
+* The [Session ID](#session-id) to resume
+* [MCP servers](#mcp-servers) to connect to
+* The [working directory](#working-directory)
 
 ```json theme={null}
 {
@@ -256,11 +264,11 @@ Unlike `session/load`, the Agent **MUST NOT** replay the conversation history vi
 
 The response **MAY** also include initial mode, model, or session configuration state when those features are supported by the Agent.
 
-## Closing Active Sessions
+## Closing active sessions
 
 Agents that advertise `sessionCapabilities.close` allow Clients to tell the Agent to cancel any ongoing work for a session and free any resources associated with that active session.
 
-### Checking Support
+### Checking support
 
 Before attempting to close a session, Clients **MUST** verify that the Agent supports this capability by checking the `sessionCapabilities.close` field in the `initialize` response:
 
@@ -281,7 +289,7 @@ Before attempting to close a session, Clients **MUST** verify that the Agent sup
 
 If `sessionCapabilities.close` is not present, the Agent does not support closing sessions and Clients **MUST NOT** attempt to call `session/close`.
 
-### Closing a Session
+### Closing a session
 
 To close an active session, Clients **MUST** call the `session/close` method with the session ID:
 
@@ -296,11 +304,11 @@ To close an active session, Clients **MUST** call the `session/close` method wit
 }
 ```
 
-<ParamField path="sessionId" type="SessionId" required>
-  The ID of the active session to close.
-</ParamField>
+**sessionId** `SessionId` *required*
 
-The Agent **MUST** cancel any ongoing work for that session as if [`session/cancel`](/protocol/v1/prompt-turn#cancellation) had been called, then free the resources associated with the session.
+The ID of the active session to close.
+
+The Agent **MUST** cancel any ongoing work for that session as if [`session/cancel`](06-prompt-turn.md#cancellation) had been called, then free the resources associated with the session.
 
 On success, the Agent responds with an empty result object:
 
@@ -312,9 +320,12 @@ On success, the Agent responds with an empty result object:
 }
 ```
 
-Agents MAY return an error if the session does not exist or is not currently active.
+Closing is idempotent. If the session does not exist or is not active, for
+example because it was already closed, the Agent **SHOULD** respond with the
+same empty result. Clients **SHOULD** treat a `-32002` response to
+`session/close` as a successful close. See [Unknown Sessions](20-error.md#unknown-sessions).
 
-## Additional Workspace Roots
+## Additional workspace roots
 
 Agents that advertise `sessionCapabilities.additionalDirectories` allow Clients
 to include `additionalDirectories` on supported session lifecycle requests to
@@ -329,7 +340,10 @@ requests include `session/new`, `session/load`, and `session/resume`.
   "params": {
     "sessionId": "sess_789xyz",
     "cwd": "/home/user/project",
-    "additionalDirectories": ["/home/user/shared-lib", "/home/user/product-docs"],
+    "additionalDirectories": [
+      "/home/user/shared-lib",
+      "/home/user/product-docs"
+    ],
     "mcpServers": []
   }
 }
@@ -337,12 +351,76 @@ requests include `session/new`, `session/load`, and `session/resume`.
 
 When present, `additionalDirectories` has the following behavior:
 
-- `cwd` remains the primary working directory and the base for relative paths
-- each `additionalDirectories` entry **MUST** be an absolute path
-- omitting the field or providing an empty array activates no additional roots for the resulting session
-- on `session/load` and `session/resume`, Clients must send the full intended additional-root list again; that list may differ from any previous or reported list as long as the request `cwd` matches the session's `cwd`, and omitting the field or providing an empty array does not restore stored roots implicitly
+* `cwd` remains the primary working directory and the base for relative paths
+* each `additionalDirectories` entry **MUST** be an absolute path
+* omitting the field or providing an empty array activates no additional roots for the resulting session
+* on `session/load` and `session/resume`, Clients **MUST** send the full intended additional-root list again. That list **MAY** differ from any previous or reported list as long as the request `cwd` matches the session's `cwd`, and omitting the field or providing an empty array does not restore stored roots implicitly
 
 Clients **MUST** only send `additionalDirectories` when the Agent advertises `sessionCapabilities.additionalDirectories`.
+
+## System prompt
+
+Agents that advertise `sessionCapabilities.systemPrompt` allow Clients to include
+system-level instructions on `session/new`, `session/load`, and
+`session/resume`.
+
+```json theme={null}
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "session/new",
+  "params": {
+    "cwd": "/home/user/project",
+    "mcpServers": [],
+    "systemPrompt": {
+      "mode": "append",
+      "content": [
+        {
+          "type": "text",
+          "text": "You are a code review specialist. Focus on security issues."
+        }
+      ]
+    }
+  }
+}
+```
+
+`systemPrompt` has the following behavior:
+
+* `mode` is required and selects how the Agent combines `content` with its own instructions
+* `mode` values beginning with `_` are reserved for implementation-specific modes, and other unknown values for future ACP modes. Clients **MUST** only use a mode the Agent advertised. An Agent that receives a mode it does not support **MUST** return an error rather than treating it as `append` or `override`
+* `append` adds `content` to the Agent's own instructions rather than replacing them. The Agent **SHOULD** give it system-level precedence, for example in the model's system prompt or developer instructions rather than in user-turn content. Where it is placed and how it is formatted is up to the Agent
+* `override` replaces the Agent's built-in default instructions. It does not change tool availability, MCP servers, permissions, or session configuration. Context the Agent supplies from the workspace or environment, such as `AGENTS.md` files or skill listings, **MAY** still be included, and Agents **SHOULD** document what they keep. Clients that use `override` take responsibility for any tool guidance or safety instructions the Agent's default instructions provided
+* only `text` content blocks are supported for now: Agents **MUST** accept them, and Clients **MUST NOT** send other content block types until a future capability allows them
+* Clients **MUST NOT** send an empty `content` array. Agents **MAY** reject one with `-32602` without creating, loading, or resuming the session
+* omitting the field or setting it to `null` on `session/new` means the Agent uses its default instructions
+* on `session/load` and `session/resume`, Clients **SHOULD** send the same `systemPrompt` they used when the session was created. When it is omitted, the Agent **MAY** keep a prompt it stored with the session or use its default. When it differs, the Agent **SHOULD** apply it, and **MAY** defer the change until it next rebuilds its prompt (for example, after compaction) when applying it immediately would discard prompt caches or preserved reasoning
+* if the Agent cannot apply a supplied `systemPrompt`, for example because of an unadvertised mode, an unsupported content block type, or content that exceeds its limits, it **MUST** return an error and **MUST NOT** create, load, or resume the session. JSON-RPC `-32602` (Invalid params) is the **RECOMMENDED** error for malformed or unsupported values
+
+Clients **MUST** only send `systemPrompt` when the Agent advertises `sessionCapabilities.systemPrompt`, and **MUST** only use `override` mode when the Agent also advertises `sessionCapabilities.systemPrompt.mode.override`:
+
+```json highlight={8-10} theme={null}
+{
+  "jsonrpc": "2.0",
+  "id": 0,
+  "result": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "sessionCapabilities": {
+        "systemPrompt": {
+          "mode": { "override": {} }
+        }
+      }
+    }
+  }
+}
+```
+
+Content delivered at system level carries more weight with the model than user turns or tool output. Clients **SHOULD** only send content they trust at that level.
+
+## Initial config option values
+
+Agents that advertise `sessionCapabilities.options` accept a `configOptions` list on `session/new`, `session/load`, and `session/resume`. The Agent applies the entries in order, as if the Client had called `session/set_config_option` for each one after setup, and returns the resulting values in the response. Clients can get the options and allowed values before setup with `session/options`. See [Options before a session exists](14-session-config-options.md#options-before-a-session-exists).
 
 ## Session ID
 
@@ -350,24 +428,32 @@ The session ID returned by `session/new` is a unique identifier for the conversa
 
 Clients use this ID to:
 
-- Send prompt requests via `session/prompt`
-- Cancel ongoing operations via `session/cancel`
-- Load previous sessions via `session/load` (if the Agent supports the `loadSession` capability)
-- Resume previous sessions via `session/resume` (if the Agent supports the `sessionCapabilities.resume` capability)
-- Close active sessions via `session/close` (if the Agent supports the `sessionCapabilities.close` capability)
+* Send prompt requests via `session/prompt`
+* Cancel ongoing operations via `session/cancel`
+* Load previous sessions via `session/load` (if the Agent supports the `loadSession` capability)
+* Resume previous sessions via `session/resume` (if the Agent supports the `sessionCapabilities.resume` capability)
+* Close active sessions via `session/close` (if the Agent supports the `sessionCapabilities.close` capability)
 
-## Working Directory
+## Working directory
 
 The `cwd` (current working directory) parameter establishes the primary file system context for the session. This directory:
 
-- **MUST** be an absolute path
-- **MUST** be used for the session regardless of where the Agent subprocess was spawned
-- **MUST** remain the base for relative-path resolution
-- **MUST** be part of the session's effective root set
+* **MUST** be an absolute path
+* **MUST** be used for the session regardless of where the Agent subprocess was spawned
+* **MUST** remain the base for relative-path resolution
+* **MUST** be part of the session's effective root set
 
 When `sessionCapabilities.additionalDirectories` is in use, the session's effective root set is `[cwd, ...additionalDirectories]`. This root set **SHOULD** serve as a boundary for tool operations on the file system.
 
-## MCP Servers
+### Workspace root security
+
+The root set declares the session's scope. It confines shell commands only when a sandbox enforces it.
+
+* Clients **SHOULD** only include directories the user expects the Agent to access, such as the workspace or directories the Client provides, like skills.
+* Agents **SHOULD NOT** treat model output, Agent content, or replayed history as granting access outside the root set. Access outside it goes through a permission request.
+* Implementations that enforce the root set **SHOULD** check the resolved path at the time of use, compare paths by component, and fail closed.
+
+## MCP servers
 
 The [Model Context Protocol (MCP)](https://modelcontextprotocol.io) allows Agents to access external tools and data sources. When creating a session, Clients **MAY** include connection details for MCP servers that the Agent should connect to.
 
@@ -375,38 +461,37 @@ MCP servers can be connected to using different transports. All Agents **MUST** 
 
 While they are not required to by the spec, new Agents **SHOULD** support the HTTP transport to ensure compatibility with modern MCP servers.
 
-### Transport Types
+### Transport types
 
-#### Stdio Transport
+#### Stdio transport
 
 All Agents **MUST** support connecting to MCP servers via stdio (standard input/output). This is the default transport mechanism.
 
-<ParamField path="name" type="string" required>
-  A human-readable identifier for the server
-</ParamField>
+**name** `string` *required*
 
-<ParamField path="command" type="string" required>
-  The absolute path to the MCP server executable
-</ParamField>
+A human-readable identifier for the server
 
-<ParamField path="args" type="array" required>
-  Command-line arguments to pass to the server
-</ParamField>
+**command** `string` *required*
 
-<ParamField path="env" type="EnvVariable[]">
-  Environment variables to set when launching the server
+The absolute path to the MCP server executable
 
-  <Expandable title="EnvVariable">
-    <ParamField path="name" type="string">
-      The name of the environment variable.
-    </ParamField>
+**args** `array` *required*
 
-    <ParamField path="value" type="string">
-      The value of the environment variable.
-    </ParamField>
+Command-line arguments to pass to the server
 
-  </Expandable>
-</ParamField>
+**env** `EnvVariable[]` *required*
+
+Environment variables to set when launching the server
+
+**EnvVariable**
+
+**name** `string` *required*
+
+The name of the environment variable.
+
+**value** `string` *required*
+
+The value of the environment variable.
 
 Example stdio transport configuration:
 
@@ -424,36 +509,35 @@ Example stdio transport configuration:
 }
 ```
 
-#### HTTP Transport
+#### HTTP transport
 
 When the Agent supports `mcpCapabilities.http`, Clients can specify MCP servers configurations using the HTTP transport.
 
-<ParamField path="type" type="string" required>
-  Must be `"http"` to indicate HTTP transport
-</ParamField>
+**type** `string` *required*
 
-<ParamField path="name" type="string" required>
-  A human-readable identifier for the server
-</ParamField>
+Must be `"http"` to indicate HTTP transport
 
-<ParamField path="url" type="string" required>
-  The URL of the MCP server
-</ParamField>
+**name** `string` *required*
 
-<ParamField path="headers" type="HttpHeader[]" required>
-  HTTP headers to include in requests to the server
+A human-readable identifier for the server
 
-  <Expandable title="HttpHeader">
-    <ParamField path="name" type="string">
-      The name of the HTTP header.
-    </ParamField>
+**url** `string` *required*
 
-    <ParamField path="value" type="string">
-      The value to set for the HTTP header.
-    </ParamField>
+The URL of the MCP server
 
-  </Expandable>
-</ParamField>
+**headers** `HttpHeader[]` *required*
+
+HTTP headers to include in requests to the server
+
+**HttpHeader**
+
+**name** `string` *required*
+
+The name of the HTTP header.
+
+**value** `string` *required*
+
+The value to set for the HTTP header.
 
 Example HTTP transport configuration:
 
@@ -475,38 +559,39 @@ Example HTTP transport configuration:
 }
 ```
 
-#### SSE Transport
+#### SSE transport
 
 When the Agent supports `mcpCapabilities.sse`, Clients can specify MCP servers configurations using the SSE transport.
 
-<Warning>This transport was deprecated by the MCP spec.</Warning>
+> [!WARNING]
+>
+> This transport was deprecated by the MCP spec.
 
-<ParamField path="type" type="string" required>
-  Must be `"sse"` to indicate SSE transport
-</ParamField>
+**type** `string` *required*
 
-<ParamField path="name" type="string" required>
-  A human-readable identifier for the server
-</ParamField>
+Must be `"sse"` to indicate SSE transport
 
-<ParamField path="url" type="string" required>
-  The URL of the SSE endpoint
-</ParamField>
+**name** `string` *required*
 
-<ParamField path="headers" type="HttpHeader[]" required>
-  HTTP headers to include when establishing the SSE connection
+A human-readable identifier for the server
 
-  <Expandable title="HttpHeader">
-    <ParamField path="name" type="string">
-      The name of the HTTP header.
-    </ParamField>
+**url** `string` *required*
 
-    <ParamField path="value" type="string">
-      The value to set for the HTTP header.
-    </ParamField>
+The URL of the SSE endpoint
 
-  </Expandable>
-</ParamField>
+**headers** `HttpHeader[]` *required*
+
+HTTP headers to include when establishing the SSE connection
+
+**HttpHeader**
+
+**name** `string` *required*
+
+The name of the HTTP header.
+
+**value** `string` *required*
+
+The value to set for the HTTP header.
 
 Example SSE transport configuration:
 
@@ -524,7 +609,7 @@ Example SSE transport configuration:
 }
 ```
 
-### Checking Transport Support
+### Checking transport support
 
 Before using HTTP or SSE transports, Clients **MUST** verify the Agent's capabilities during initialization:
 
@@ -550,3 +635,13 @@ If `mcpCapabilities.sse` is `false` or not present, the Agent does not support S
 Agents **SHOULD** connect to all MCP servers specified by the Client.
 
 Clients **MAY** use this ability to provide tools directly to the underlying language model by including their own MCP server.
+
+### Security
+
+MCP server configurations can launch processes, and their `env` and `headers` values are credentials.
+
+* Agents **SHOULD** launch `command` with `args` as separate arguments, without a shell.
+* Clients **SHOULD NOT** send a stdio server from workspace files or Agent output until the user has approved its exact command, arguments, and environment variable names.
+* Agents **SHOULD NOT** include `env` or `headers` values in session updates, errors, `_meta`, `session/list` results, replayed history, model context, or command lines, and **SHOULD NOT** log or persist them.
+* Agents **SHOULD** send `headers` only to the configured origin.
+* Clients that persist `mcpServers` **SHOULD** keep credentials in operating-system secret storage and **SHOULD NOT** log them.

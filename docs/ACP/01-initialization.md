@@ -1,15 +1,10 @@
-> ## Documentation Index
->
-> Fetch the complete documentation index at: https://agentclientprotocol.com/llms.txt
-> Use this file to discover all available pages before exploring further.
+> [ACP v1 index](README.md) · [Original page](https://agentclientprotocol.com/protocol/v1/initialization) · Links adapted for local reading.
 
 # Initialization
 
 > How all Agent Client Protocol connections begin
 
-The Initialization phase allows [Clients](/protocol/v1/overview#client) and [Agents](/protocol/v1/overview#agent) to negotiate protocol versions, capabilities, and authentication methods.
-
-<br />
+The Initialization phase allows [Clients](00-overview.md#client) and [Agents](00-overview.md#agent) to negotiate protocol versions, capabilities, and authentication methods.
 
 ```mermaid theme={null}
 sequenceDiagram
@@ -23,12 +18,10 @@ sequenceDiagram
     Note over Client,Agent: Ready for session setup
 ```
 
-<br />
-
 Before a Session can be created, Clients **MUST** initialize the connection by calling the `initialize` method with:
 
-- The latest [protocol version](#protocol-version) supported
-- The [capabilities](#client-capabilities) supported
+* The latest [protocol version](#protocol-version) supported
+* The [capabilities](#client-capabilities) supported
 
 They **SHOULD** also provide a name and version to the Agent.
 
@@ -40,6 +33,9 @@ They **SHOULD** also provide a name and version to the Agent.
   "params": {
     "protocolVersion": 1,
     "clientCapabilities": {
+      "auth": {
+        "terminal": true
+      },
       "fs": {
         "readTextFile": true,
         "writeTextFile": true
@@ -93,7 +89,7 @@ Clients and Agents **MUST** agree on a protocol version and act according to its
 
 See [Capabilities](#capabilities) to learn how non-breaking features are introduced.
 
-### Version Negotiation
+### Version negotiation
 
 The `initialize` request **MUST** include the latest protocol version the Client supports.
 
@@ -113,167 +109,311 @@ Capabilities are high-level and are not attached to a specific base protocol con
 
 Capabilities may specify the availability of protocol methods, notifications, or a subset of their parameters. They may also signal behaviors of the Agent or Client implementation.
 
-Implementations can also [advertise custom capabilities](/protocol/v1/extensibility#advertising-custom-capabilities) using the `_meta` field to indicate support for protocol extensions.
+Implementations can also [advertise custom capabilities](21-extensibility.md#advertising-custom-capabilities) using the `_meta` field to indicate support for protocol extensions.
 
-### Client Capabilities
+### Client capabilities
 
 The Client **SHOULD** specify whether it supports the following capabilities:
 
-#### File System
+#### Terminal authentication
 
-<ParamField path="readTextFile" type="boolean">
-  The `fs/read_text_file` method is available.
-</ParamField>
+**auth.terminal** `boolean`
 
-<ParamField path="writeTextFile" type="boolean">
-  The `fs/write_text_file` method is available.
-</ParamField>
+The Client can reproduce the configured Agent invocation in an interactive
+terminal. When `true`, the Agent **MAY** advertise `type: "terminal"`
+authentication methods.
 
-<Card icon="file" horizontal href="/protocol/v1/file-system">
-  Learn more about File System methods
-</Card>
+> [card]
+>
+> Learn more about Terminal Authentication
+>
+> [Open](02-authentication.md)
+
+#### File system
+
+**readTextFile** `boolean`
+
+The `fs/read_text_file` method is available.
+
+**writeTextFile** `boolean`
+
+The `fs/write_text_file` method is available.
+
+> [card]
+>
+> Learn more about File System methods
+>
+> [Open](12-file-system.md)
 
 #### Terminal
 
-<ParamField path="terminal" type="boolean">
-  All `terminal/*` methods are available, allowing the Agent to execute and
-  manage shell commands.
-</ParamField>
+**terminal** `boolean`
 
-<Card icon="terminal" horizontal href="/protocol/v1/terminals">
-  Learn more about Terminals
-</Card>
+All `terminal/*` methods are available, allowing the Agent to execute and
+manage shell commands.
+
+> [card]
+>
+> Learn more about Terminals
+>
+> [Open](13-terminals.md)
 
 #### Elicitation
 
-<ParamField path="elicitation" type="ElicitationCapabilities Object">
-  The Client advertises its supported `elicitation/create` modes. Omitted or
-  `null` means no modes are advertised. A present object advertises each mode
-  only through its corresponding non-null `form` or `url` field. Empty and
-  all-null objects are valid but advertise no supported modes. Unlike MCP, ACP
-  does not treat `{}` as form support.
-</ParamField>
+**elicitation** `ElicitationCapabilities Object`
 
-<Card icon="message-question" horizontal href="/protocol/v1/elicitation">
-  Learn more about Elicitation
-</Card>
+The Client advertises its supported `elicitation/create` modes. Omitted or
+`null` means no modes are advertised. A present object advertises each mode
+only through its corresponding non-null `form` or `url` field. Empty and
+all-null objects are valid but advertise no supported modes. Unlike MCP, ACP
+does not treat `{}` as form support.
 
-#### Boolean Config Options
+> [card]
+>
+> Learn more about Elicitation
+>
+> [Open](09-elicitation.md)
 
-<ParamField path="session.configOptions.boolean" type="BooleanConfigOptionCapabilities Object">
-  The Client supports `boolean` session configuration options. Omitted or `null`
-  at any level means the Client does not advertise support. Supplying `{}` means
-  Agents may include `type: "boolean"` options in v1 `configOptions` payloads.
-</ParamField>
+#### Plan operations
 
-<Card icon="sliders" horizontal href="/protocol/v1/session-config-options">
-  Learn more about Session Config Options
-</Card>
+**plan** `PlanCapabilities Object`
 
-### Agent Capabilities
+Supplying `{}` advertises support for both `plan_update` and `plan_removed`.
+Omitted or `null` means the Client does not advertise support. The Agent then
+sends structured checklists with the `plan` update.
+
+> [card]
+>
+> Learn more about plan operations
+>
+> [Open](11-agent-plan.md#plan-operations)
+
+#### Boolean config options
+
+**session.configOptions.boolean** `BooleanConfigOptionCapabilities Object`
+
+The Client supports `boolean` session configuration options. Omitted or `null`
+at any level means the Client does not advertise support. Supplying `{}` means
+Agents **MAY** include `type: "boolean"` options in `configOptions` payloads.
+
+> [card]
+>
+> Learn more about Session Config Options
+>
+> [Open](14-session-config-options.md)
+
+#### Session compaction
+
+**session.compaction** `CompactionCapabilities Object`
+
+The Client supports ID-addressed `compaction_update` and
+`compaction_summary_chunk` session updates, including their lifecycle,
+placement, patch, and replay semantics. Omitted or `null` at either level
+means unsupported. Supplying `{}` advertises the complete contract. Agents
+**MUST NOT** send these updates to a Client that does not advertise it.
+
+> [card]
+>
+> Learn more about Session Compaction
+>
+> [Open](06-prompt-turn.md#session-compaction)
+
+#### Session notices
+
+**session.notices** `NoticeCapabilities Object`
+
+The Client can present live `notice` session updates to the user. This field
+is optional and nullable. Omitting `session` or `notices`, or setting either
+to `null`, means unsupported. Supplying `{}` advertises notice support. Agents
+**MUST NOT** send notices without this capability and may instead use an agent
+message when the information should still be surfaced to the user.
+
+> [card]
+>
+> Learn more about Session Notices
+>
+> [Open](06-prompt-turn.md#session-notices)
+
+#### Subagents
+
+**subagents** `SubagentCapabilities Object`
+
+The Client handles `subagent_update`, `session_message`, and
+`session_message_chunk` session updates, and applies the restrictions on what
+it sends for a child session. This field is optional and nullable. Omitted or
+`null` means unsupported. Supplying `{}` means supported. Agents **MUST NOT**
+send these updates without this capability.
+
+> [card]
+>
+> Learn more about Subagents
+>
+> [Open](17-subagents.md)
+
+### Agent capabilities
 
 The Agent **SHOULD** specify whether it supports the following capabilities:
 
-<ResponseField name="loadSession" type="boolean" post={["default: false"]}>
-The [`session/load`](/protocol/v1/session-setup#loading-sessions) method is
+**loadSession** `boolean`
+
+The [`session/load`](03-session-setup.md#loading-sessions) method is
 available.
-</ResponseField>
 
-<ResponseField name="promptCapabilities" type="PromptCapabilities Object">
-  Object indicating the different types of [content](/protocol/v1/content) that
-  may be included in `session/prompt` requests.
-</ResponseField>
+**promptCapabilities** `PromptCapabilities Object`
 
-<ResponseField name="auth" type="AgentAuthCapabilities Object">
-  Authentication-related capabilities supported by the Agent.
-</ResponseField>
+Object indicating the different types of [content](07-content.md) that
+may be included in `session/prompt` requests.
+
+**mcpCapabilities** `McpCapabilities Object`
+
+Object indicating which [MCP capabilities](#mcp-capabilities) the Agent
+supports.
+
+**sessionCapabilities** `SessionCapabilities Object`
+
+Object indicating which optional [session capabilities](#session-capabilities)
+the Agent supports.
+
+**auth** `AgentAuthCapabilities Object`
+
+Authentication-related capabilities supported by the Agent.
 
 #### Prompt capabilities
 
-As a baseline, all Agents **MUST** support `ContentBlock::Text` and `ContentBlock::ResourceLink` in `session/prompt` requests.
+As a baseline, all Agents **MUST** support `text` and `resource_link` content blocks in `session/prompt` requests.
 
-Optionally, they **MAY** support richer types of [content](/protocol/v1/content) by specifying the following capabilities:
+Optionally, they **MAY** support richer types of [content](07-content.md) by specifying the following capabilities:
 
-<ResponseField name="image" type="boolean" post={["default: false"]}>
-The prompt may include `ContentBlock::Image`
-</ResponseField>
+**image** `boolean`
 
-<ResponseField name="audio" type="boolean" post={["default: false"]}>
-The prompt may include `ContentBlock::Audio`
-</ResponseField>
+The prompt may include `image` content blocks
 
-<ResponseField name="embeddedContext" type="boolean" post={["default: false"]}>
-The prompt may include `ContentBlock::Resource`
-</ResponseField>
+**audio** `boolean`
+
+The prompt may include `audio` content blocks
+
+**embeddedContext** `boolean`
+
+The prompt may include `resource` content blocks
 
 #### MCP capabilities
 
-<ResponseField name="http" type="boolean" post={["default: false"]}>
-The Agent supports connecting to MCP servers over HTTP.
-</ResponseField>
+**http** `boolean`
 
-<ResponseField name="sse" type="boolean" post={["default: false"]}>
+The Agent supports connecting to MCP servers over HTTP.
+
+**sse** `boolean`
+
 The Agent supports connecting to MCP servers over SSE.
 
 Note: This transport has been deprecated by the MCP spec.
-</ResponseField>
 
-#### Authentication Capabilities
+#### Authentication capabilities
 
-<ResponseField name="logout" type="LogoutCapabilities Object">
-  The [`logout`](/protocol/v1/authentication#logging-out) method is available.
-</ResponseField>
+**logout** `LogoutCapabilities Object`
 
-<Card icon="shield-check" horizontal href="/protocol/v1/authentication">
-  Learn more about Authentication
-</Card>
+The [`logout`](02-authentication.md#logging-out) method is available.
 
-#### Session Capabilities
+**status** `AuthStatusCapabilities Object`
+
+The [`auth/status`](02-authentication.md#authentication-status) method
+and the `auth/status_update` notification are available.
+
+> [card]
+>
+> Learn more about Authentication
+>
+> [Open](02-authentication.md)
+
+#### Session capabilities
 
 As a baseline, all Agents **MUST** support `session/new`, `session/prompt`, `session/cancel`, and `session/update`.
 
 Optionally, they **MAY** support other session methods and notifications by specifying additional capabilities.
 
-<ResponseField name="delete" type="SessionDeleteCapabilities Object">
-  The [`session/delete`](/protocol/v1/session-delete) method is available.
-  Omitted or `null` both mean the Agent does not advertise support. Supplying an
-  empty object means the Agent supports deleting sessions from `session/list`.
-</ResponseField>
+**list** `SessionListCapabilities Object`
 
-<ResponseField name="additionalDirectories" type="SessionAdditionalDirectoriesCapabilities Object">
-  The Agent supports `additionalDirectories` on supported session lifecycle
-  requests. Omitted or `null` both mean the Agent does not advertise support.
-  Supplying `{}` means the Agent supports additional workspace roots.
-</ResponseField>
+The [`session/list`](04-session-list.md) method is available. Omitted
+or `null` both mean the Agent does not advertise support. Supplying an empty
+object means the Agent supports listing sessions.
 
-<Note>
-  `session/load` is still handled by the top-level `load_session` capability.
-  This will be unified in future versions of the protocol.
-</Note>
+**delete** `SessionDeleteCapabilities Object`
 
-## Implementation Information
+The [`session/delete`](05-session-delete.md) method is available.
+Omitted or `null` both mean the Agent does not advertise support. Supplying an
+empty object means the Agent supports deleting sessions from `session/list`.
+
+**title** `SessionTitleCapabilities Object`
+
+The [`session/set_title`](10-session-titles.md) method is available.
+Omitted or `null` both mean the Agent does not advertise support. Supplying an
+empty object means Clients can set session titles. Agents report titles
+through `session/list` and `session_info_update` whether or not they advertise
+this capability.
+
+**additionalDirectories** `SessionAdditionalDirectoriesCapabilities Object`
+
+The Agent supports `additionalDirectories` on supported session lifecycle
+requests. Omitted or `null` both mean the Agent does not advertise support.
+Supplying `{}` means the Agent supports additional workspace roots.
+
+**systemPrompt** `SessionSystemPromptCapabilities Object`
+
+The Agent supports
+[`systemPrompt`](03-session-setup.md#system-prompt) on session
+lifecycle requests. Omitted or `null` both mean the Agent does not
+advertise support. Supplying `{}` means the Agent supports `append` mode.
+Supplying `{ "mode": { "override": {} } }` also advertises `override` mode.
+
+**options** `SessionOptionsCapabilities Object`
+
+The
+[`session/options`](14-session-config-options.md#options-before-a-session-exists)
+method and `configOptions` on session setup requests are available. Omitted or
+`null` both mean the Agent does not advertise support. Supplying an empty
+object means the Agent supports both.
+
+**resume** `SessionResumeCapabilities Object`
+
+The [`session/resume`](03-session-setup.md#resuming-sessions) method is
+available. Omitted or `null` both mean the Agent does not advertise support.
+Supplying an empty object means the Agent supports resuming sessions.
+
+**close** `SessionCloseCapabilities Object`
+
+The [`session/close`](03-session-setup.md#closing-active-sessions)
+method is available. Omitted or `null` both mean the Agent does not advertise
+support. Supplying an empty object means the Agent supports closing sessions.
+
+> [!NOTE]
+>
+> `session/load` is still handled by the top-level `loadSession` capability.
+> This will be unified in future versions of the protocol.
+
+## Implementation information
 
 Both Clients and Agents **SHOULD** provide information about their implementation in the `clientInfo` and `agentInfo` fields respectively. Both take the following three fields:
 
-<ParamField path="name" type="string">
-  Intended for programmatic or logical use, but can be used as a display name
-  fallback if title isn’t present.
-</ParamField>
+**name** `string` *required*
 
-<ParamField path="title" type="string">
-  Intended for UI and end-user contexts — optimized to be human-readable and
-  easily understood. If not provided, the name should be used for display.
-</ParamField>
+Intended for programmatic or logical use, but can be used as a display name
+fallback if title isn't present.
 
-<ParamField path="version" type="string">
-  Version of the implementation. Can be displayed to the user or used for
-  debugging or metrics purposes.
-</ParamField>
+**title** `string`
 
-<Info>
-  Note: in future versions of the protocol, this information will be required.
-</Info>
+Intended for UI and end-user contexts and optimized to be human-readable and
+easily understood. Optional. Omitted and `null` are equivalent. If not
+provided, the name should be used for display.
 
----
+**version** `string` *required*
 
-Once the connection is initialized, you're ready to [create a session](/protocol/v1/session-setup) and begin the conversation with the Agent.
+Version of the implementation. Can be displayed to the user or used for
+debugging or metrics purposes.
+
+> [!NOTE]
+>
+> Note: in future versions of the protocol, this information will be required.
+
+***
+
+Once the connection is initialized, you're ready to [create a session](03-session-setup.md) and begin the conversation with the Agent.

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { check } from '../shared/check.js'
+import { problem, check } from '../shared/check.js'
 import { prepare } from './content.js'
 import type { Chat, Input, Publish, Answer, Event } from '../shared/events.js'
 import type { Storage } from '../infrastructure/storage/index.js'
@@ -12,6 +12,8 @@ interface Turn {
   cancelled?: boolean
   timeout?: boolean
   configuring?: boolean
+  interrupt?: AbortController
+  grace?: NodeJS.Timeout
 }
 export class TurnManager {
   readonly busy = new Map<string, Turn>()
@@ -28,7 +30,7 @@ export class TurnManager {
     publish?: Publish,
     requestId: string = randomUUID(),
   ): Promise<Answer> {
-    check(!this.busy.has(id), '会话忙碌中')
+    check(!this.busy.has(id), 'error.busySession')
     const row = this.db.get(id)
     const turn: Turn = { requestId, publish }
     this.busy.set(id, turn)
@@ -42,13 +44,14 @@ export class TurnManager {
           input,
           l.caps.promptCapabilities,
         )
-        check(!turn.cancelled, '已取消')
+        check(!turn.cancelled, 'error.cancelled')
         await l.open(row)
-        check(!turn.cancelled, '已取消')
+        check(!turn.cancelled, 'error.cancelled')
         const s = l.sessions.get(row.sid)!
         this.db.append(id, { ...event, gateway, requestId })
         if (!gateway) this.db.draft(id, { text: '', refs: [] })
-        if (row.title === '新对话')
+        // Older databases stored the Chinese placeholder instead of null.
+        if (!row.title || row.title === '新对话')
           this.db.setTitle(
             id,
             event.prompt_parts
@@ -60,11 +63,13 @@ export class TurnManager {
         const answer: string[] = (s.collect = [])
         s.publish = publish
         turn.started = true
+        turn.interrupt = new AbortController()
         try {
           const result = await l.request(
             'session/prompt',
             { sessionId: row.sid, prompt },
             timeout + 2000,
+            turn.interrupt.signal,
           )
           const stop = { sessionUpdate: 'stop' as const, ...result }
           const seq = this.db.append(id, stop)
@@ -76,6 +81,7 @@ export class TurnManager {
             stopReason: result.stopReason,
           }
         } finally {
+          clearTimeout(turn.grace)
           delete s.collect
           delete s.publish
         }
@@ -87,7 +93,7 @@ export class TurnManager {
           timer = setTimeout(() => {
             turn.timeout = true
             this.cancel(row)
-            reject(new Error('请求超时'))
+            reject(problem('error.timeout'))
           }, timeout)
         }),
       ])
@@ -99,6 +105,13 @@ export class TurnManager {
         }
         const seq = this.db.append(id, event)
         publish?.(event, seq)
+        if (turn.cancelled)
+          return {
+            answer: '',
+            conversationId: id,
+            requestId,
+            stopReason: 'cancelled',
+          }
       }
       throw e
     } finally {
@@ -130,12 +143,21 @@ export class TurnManager {
       const event: Event = { sessionUpdate: 'cancelling' }
       const seq = this.db.append(row.id, event)
       t.publish?.(event, seq)
+      const isolate = () => {
+        if (
+          this.busy.get(row.id) !== t ||
+          !t.interrupt ||
+          t.interrupt.signal.aborted
+        )
+          return
+        t.interrupt.abort()
+        l.isolate(row.sid)
+      }
+      t.grace = setTimeout(isolate, t.timeout ? 1000 : 4000)
+      t.grace.unref()
       l.conn.agent
         .notify('session/cancel', { sessionId: row.sid })
-        .catch(() => l.close())
-      setTimeout(() => {
-        if (this.busy.get(row.id) === t) l.close()
-      }, 4000).unref()
+        .catch(isolate)
     }
   }
 }

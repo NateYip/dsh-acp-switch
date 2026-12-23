@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getRequestListener } from '@hono/node-server'
-import { check, messageOf } from '../shared/check.js'
+import { AcpError, check } from '../shared/check.js'
 import { gatewayQuery } from '../shared/schemas.js'
 import type { Service } from '../core/service.js'
 import type { Answer, Chat } from '../shared/events.js'
@@ -19,14 +19,14 @@ export function gateway(
   native?: NativeGateway,
 ) {
   if (env.EKO_GATEWAY_ENABLED === 'false') {
-    service.gateway = '已关闭'
+    service.gatewayStatus = { key: 'error.gatewayClosed' }
     return
   }
   const host = env.EKO_GATEWAY_HOST || '127.0.0.1'
   const port = Number(env.EKO_GATEWAY_PORT ?? 39100)
   const token = env.EKO_GATEWAY_TOKEN
   const local = ['127.0.0.1', '::1', 'localhost'].includes(host)
-  check(local || token?.trim(), '非本机地址必须配置 EKO_GATEWAY_TOKEN')
+  check(local || token?.trim(), 'error.gatewayToken')
   const available = (cwd?: string) =>
     native ? native.active(cwd) : service.db.list(cwd)
   const app = new Hono()
@@ -82,10 +82,14 @@ export function gateway(
             : await service.prompt(row.id, { text: query }, true)
         return c.json({ answer, conversationId, requestId })
       } catch (e) {
-        const msg = messageOf(e)
+        const key = e instanceof AcpError ? e.key : undefined
         return c.json(
           { error: 'Agent request failed' },
-          msg === '请求超时' ? 504 : msg === '会话忙碌中' ? 409 : 502,
+          key === 'error.timeout'
+            ? 504
+            : key === 'error.busySession'
+              ? 409
+              : 502,
         )
       }
     },
@@ -95,13 +99,19 @@ export function gateway(
     getRequestListener(app.fetch, { overrideGlobalObjects: false }),
   )
   http.on('error', (e) => {
-    service.gateway = '未启动 ' + (e as NodeJS.ErrnoException).code
+    service.gatewayStatus = {
+      key: 'error.gatewayFailed',
+      name: (e as NodeJS.ErrnoException).code,
+    }
   })
   http.listen(port, host, () => {
     const address = http.address()
-    if (address && typeof address !== 'string')
-      service.gateway =
-        host + ':' + address.port + (token ? ' · Bearer' : ' · 仅本机，无令牌')
+    if (address && typeof address !== 'string') {
+      const name = host + ':' + address.port
+      service.gatewayStatus = token
+        ? { text: name + ' · Bearer' }
+        : { key: 'error.gatewayNoToken', name }
+    }
   })
   return http
 }

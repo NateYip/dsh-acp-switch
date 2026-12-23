@@ -1,21 +1,130 @@
-> ## Documentation Index
->
-> Fetch the complete documentation index at: https://agentclientprotocol.com/llms.txt
-> Use this file to discover all available pages before exploring further.
+> [ACP v1 index](README.md) · [Original page](https://agentclientprotocol.com/protocol/v1/prompt-turn) · Links adapted for local reading.
 
 # Prompt Turn
 
 > Understanding the core conversation flow
 
-A prompt turn represents a complete interaction cycle between the [Client](/protocol/v1/overview#client) and [Agent](/protocol/v1/overview#agent), starting with a user message and continuing until the Agent completes its response. This may involve multiple exchanges with the language model and tool invocations.
+A prompt turn represents a complete interaction cycle between the [Client](00-overview.md#client) and [Agent](00-overview.md#agent), starting with a user message and continuing until the Agent completes its response. This may involve multiple exchanges with the language model and tool invocations.
 
-Before sending prompts, Clients **MUST** first complete the [initialization](/protocol/v1/initialization) phase and [session setup](/protocol/v1/session-setup).
+Before sending prompts, Clients **MUST** first complete the [initialization](01-initialization.md) phase and [session setup](03-session-setup.md).
 
-## The Prompt Turn Lifecycle
+## Session updates
 
-A prompt turn follows a structured flow that enables rich interactions between the user, Agent, and any connected tools.
+Agents send `session/update` notifications to report streamed content, tool activity, and changes to session state. The `sessionUpdate` field inside `params.update` identifies the variant:
 
-<br />
+| `sessionUpdate` value | Description |
+| - | - |
+| `user_message_chunk` | A streamed chunk of a user message. |
+| `agent_message_chunk` | A streamed chunk of the Agent's response. |
+| `agent_thought_chunk` | A streamed chunk of the Agent's reasoning. |
+| `subagent_update` | Announces a [subagent session](17-subagents.md) or updates its labels, directories, and state. Requires the Client's `subagents` capability. |
+| `session_message` | Creates or updates a [message addressed to another session](#session-directed-messages). Requires the Client's `subagents` capability. |
+| `session_message_chunk` | Appends content to a [session-directed message](#session-directed-messages). Requires the Client's `subagents` capability. |
+| `tool_call` | A new [tool call](08-tool-call.md#creating). |
+| `tool_call_update` | A change to a [tool call's status or results](08-tool-call.md#updating). |
+| `plan` | The Agent's [execution plan](11-agent-plan.md). |
+| `plan_update` | Replaces an [identified plan](11-agent-plan.md#plan-operations). Requires the Client's `plan` capability. |
+| `plan_removed` | [Removes an identified plan](11-agent-plan.md#removing-plans). Requires the Client's `plan` capability. |
+| `available_commands_update` | The set of [available slash commands](16-slash-commands.md) is ready or has changed. |
+| `current_mode_update` | The current [session mode](15-session-modes.md#from-the-agent) has changed. |
+| `config_option_update` | The session's [configuration options](14-session-config-options.md#from-the-agent) have changed. |
+| `session_info_update` | [Session metadata](04-session-list.md#updating-session-metadata), such as the title or last update time, has changed. |
+| `usage_update` | The session's [context window usage and cumulative cost](#session-usage-updates). |
+| `notice` | A live [user-facing notice](#session-notices) that is not part of session history. Requires the Client's `session.notices` capability. |
+| `compaction_update` | Creates or updates a [context compaction](#session-compaction). Requires the Client's `session.compaction` capability. |
+| `compaction_summary_chunk` | Appends content to a [compaction's retained summary](#session-compaction). Requires the Client's `session.compaction` capability. |
+
+This is the complete set of variants defined in the current [`SessionUpdate` schema](23-schema.md#sessionupdate), which describes each payload in detail. The walkthrough below illustrates common uses of these updates.
+
+Session updates are not limited to active prompt turns. For example, Agents may advertise commands after creating a session, and replay user and Agent messages when [loading a session](03-session-setup.md#loading-sessions).
+
+### Session-directed messages
+
+When the Client advertises `subagents: {}`, the Agent **MAY** report messages
+between sessions separately from user-facing responses and tool calls.
+
+A message can appear in both sessions' transcripts. The outer `params.sessionId`
+identifies which transcript to update. Each view has its own `messageId`,
+required on both `session_message` and `session_message_chunk`.
+
+Only `session_message` carries the optional participant IDs and references.
+The Agent keeps participant IDs consistent with the transcript and earlier
+updates to the same message. When both IDs are known, they name different
+sessions and `params.sessionId` matches one of them.
+
+| View | `params.sessionId` matches | Other view's `messageId` |
+| - | - | - |
+| Outgoing | `senderSessionId` | `recipientMessageId` |
+| Incoming | `recipientSessionId` | `senderMessageId` |
+
+The Agent reports only the views it observes. It links them only when it
+knows they represent the same message. If both views carry references, the
+Agent **MUST** set each to the other view's `messageId`. Clients treat views
+with conflicting references as unlinked and **MUST NOT** infer a link from
+matching `messageId` values alone.
+
+Include known participant IDs in the first `session_message`, before any chunks.
+A later `session_message` can supply missing IDs or references.
+
+Here the child's `received_message_1` links to the parent's `sent_message_1`.
+The parent's entry can link back with `recipientMessageId: "received_message_1"`.
+
+```json theme={null}
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "child_session",
+    "update": {
+      "sessionUpdate": "session_message",
+      "messageId": "received_message_1",
+      "senderSessionId": "parent_session",
+      "recipientSessionId": "child_session",
+      "senderMessageId": "sent_message_1"
+    }
+  }
+}
+```
+
+```json theme={null}
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "child_session",
+    "update": {
+      "sessionUpdate": "session_message_chunk",
+      "messageId": "received_message_1",
+      "content": { "type": "text", "text": "Please investigate " }
+    }
+  }
+}
+```
+
+Each `session_message_chunk` appends one `ContentBlock` to the message.
+Its `_meta` applies only to that chunk. A `session_message` can replace the
+entire `content` array or update the message's `_meta`.
+
+In `session_message`, omitting a participant ID, a reference, `content`, or
+`_meta` leaves its value unchanged. `null` clears it. An empty `content` array
+also clears the message content.
+
+Clients can show "To …" or "From …" with a link to the other session.
+If its ID is unknown, they can show the message and add the link later.
+Clients **MUST NOT** forward the message or create an incoming entry from
+an outgoing one. Neither view confirms that the recipient has finished
+processing the message. See [Subagents](17-subagents.md)
+for session announcements, ownership, and replay.
+
+Agents **SHOULD** report [messages from a parent to a child](17-subagents.md#messages-from-a-parent-to-a-child)
+as incoming `session_message` entries in the child's transcript with
+`senderSessionId` set to the parent. This includes the message that starts
+the child's work. Agents **SHOULD NOT** report these messages as `user_message_chunk`.
+
+If the Agent has no evidence of who sent a message to a child, it omits
+`senderSessionId` and **MUST NOT** assume the parent sent it.
+
+## The prompt turn lifecycle
 
 ```mermaid theme={null}
 sequenceDiagram
@@ -58,7 +167,7 @@ sequenceDiagram
 
 ```
 
-### 1. User Message
+### 1. User message
 
 The turn begins when the Client sends a `session/prompt`:
 
@@ -87,25 +196,27 @@ The turn begins when the Client sends a `session/prompt`:
 }
 ```
 
-<ParamField path="sessionId" type="SessionId">
-  The [ID](/protocol/v1/session-setup#session-id) of the session to send this message to.
-</ParamField>
+**sessionId** `SessionId` *required*
 
-<ParamField path="prompt" type="ContentBlock[]">
-  The contents of the user message, e.g. text, images, files, etc.
+The [ID](03-session-setup.md#session-id) of the session to send this message to.
 
-Clients **MUST** restrict types of content according to the [Prompt Capabilities](/protocol/v1/initialization#prompt-capabilities) established during [initialization](/protocol/v1/initialization).
+**prompt** `ContentBlock[]` *required*
 
-  <Card icon="comments" horizontal href="/protocol/v1/content">
-    Learn more about Content
-  </Card>
-</ParamField>
+The contents of the user message, e.g. text, images, files, etc.
 
-### 2. Agent Processing
+Clients **MUST** restrict types of content according to the [Prompt Capabilities](01-initialization.md#prompt-capabilities) established during [initialization](01-initialization.md).
+
+> [card]
+>
+> Learn more about Content
+>
+> [Open](07-content.md)
+
+### 2. Agent processing
 
 Upon receiving the prompt request, the Agent processes the user's message and sends it to the language model, which **MAY** respond with text content, tool calls, or both.
 
-### 3. Agent Reports Output
+### 3. Agent reports output
 
 The Agent reports the model's output to the Client via `session/update` notifications. This may include the Agent's plan for accomplishing the task:
 
@@ -144,9 +255,11 @@ The Agent reports the model's output to the Client via `session/update` notifica
 }
 ```
 
-<Card icon="lightbulb" horizontal href="/protocol/v1/agent-plan">
-  Learn more about Agent Plans
-</Card>
+> [card]
+>
+> Learn more about Agent Plans
+>
+> [Open](11-agent-plan.md)
 
 The Agent then reports text responses from the model:
 
@@ -170,7 +283,7 @@ The Agent then reports text responses from the model:
 
 #### Message IDs
 
-The Agent **MAY** include an opaque, unique `messageId` on message chunks. Chunks with the same `messageId` belong to the same message; a changed `messageId` indicates a new message.
+The Agent **MAY** include an opaque, unique `messageId` on message chunks. Chunks with the same `messageId` belong to the same message. A changed `messageId` indicates a new message.
 
 If the model requested tool calls, these are also reported immediately:
 
@@ -191,7 +304,219 @@ If the model requested tool calls, these are also reported immediately:
 }
 ```
 
-#### Session Usage Updates
+#### Session notices
+
+The Agent **MUST NOT** send `notice` updates unless the Client advertised support
+by supplying `clientCapabilities.session.notices: {}` in its `initialize`
+request. Omitting `session` or `notices`, or setting either field to `null`,
+means the Client does not advertise support.
+
+When the capability is absent, the Agent **MAY** use an ordinary agent message
+instead if the information should still be surfaced to the user. That fallback
+is conversation content and follows normal message-history semantics.
+
+When the Client advertises support, the Agent **MAY** send a live user-facing
+notice at any point while a session exists, including outside prompt processing:
+
+```json theme={null}
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess_abc123def456",
+    "update": {
+      "sessionUpdate": "notice",
+      "severity": "warning",
+      "title": "MCP server unavailable",
+      "description": "Continuing without it."
+    }
+  }
+}
+```
+
+`severity` is required and non-null and initially supports `info`, `warning`,
+and `error`.
+It is an open string enum: values beginning with `_` are reserved for
+implementation-specific extensions, while other unknown values are reserved
+for future ACP severities. Clients preserve unknown values and use a generic
+notice presentation without inferring additional behavior from them.
+
+`title` is required, non-null, non-empty plain text suitable for a compact
+presentation. `description` is optional, nullable plain text with supporting
+detail. Omission and `null` both mean no description. `_meta` is an optional,
+nullable object scoped to this event. Omission and `null` both mean no event
+metadata. Unlike compaction patch fields, these fields do not update or clear
+an earlier notice.
+
+Advertising support does not acknowledge delivery or guarantee display of an
+individual notice. Agents **MUST** still behave as though a notice may not have
+been received, displayed, or seen. A notice **MUST NOT** carry information required
+for protocol correctness, authorization, user action, task completion, or
+fatal-error reporting.
+
+Clients own presentation and dismissal. They may use a toast, banner, inline
+status region, notification center, or another accessible surface, and may
+coalesce repeated notices. Severity is only a presentation hint. Even `error`
+does not fail a request, stop foreground work, change session state, or imply a
+prompt stop reason. Dismissal is local and produces no acknowledgement or
+removal event.
+
+Notices have no ID or Agent-managed lifecycle. Each occurrence is an
+independent live event, not conversation history, and **SHOULD NOT** be included
+in session replay. If a condition remains relevant after reconnecting, the
+Agent **MAY** emit a new notice.
+
+#### Session compaction
+
+The Agent **MUST NOT** send `compaction_update` or
+`compaction_summary_chunk` unless the Client advertised support by supplying
+`clientCapabilities.session.compaction: {}` in its `initialize` request.
+Omitting `session` or `compaction`, or setting either field to `null`, means the
+Client does not support these updates. This requirement applies to both live
+updates and history replay.
+
+When the capability is absent, the Agent **MAY** describe compaction through an
+ordinary agent message instead. That fallback is conversation content, not an
+ID-addressed compaction entity, and follows normal message-history semantics.
+
+When the Client advertises support, the Agent **MAY** report context compaction
+as one persistent, ID-addressed timeline entity. A single `compaction_update`
+with `status: "completed"` is sufficient. Reporting progress is optional.
+Summary content is also optional. It may be sent all at once in the `summary`
+field or streamed using `compaction_summary_chunk` for the same `compactionId`.
+
+For example, an Agent can report that compaction has started:
+
+```json theme={null}
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess_abc123def456",
+    "update": {
+      "sessionUpdate": "compaction_update",
+      "compactionId": "cmp_001",
+      "status": "in_progress"
+    }
+  }
+}
+```
+
+`compactionId` and `status` are required and non-null on every
+`compaction_update`. The ID is an opaque, Agent-owned string, unique within the
+session, and **MUST NOT** be reused for another compaction.
+
+Clients initialize a first-seen compaction ID with status `in_progress` and unset
+optional fields, then apply the notification.
+
+The first notification fixes the entity's timeline position in receive
+order: it follows previously received timeline content and precedes content
+first received later. Later updates and chunks for an ID-addressed entity patch
+it in place. They do not move or split it around the compaction.
+
+| `status` | Meaning |
+| - | - |
+| `in_progress` | Compaction has started and has not finished. |
+| `completed` | Compaction finished successfully. |
+| `failed` | Compaction finished unsuccessfully. |
+| `cancelled` | Compaction was cancelled before it finished. |
+
+The Agent **MUST** report a terminal status when a reported compaction ends.
+
+`status` is an open string enum. Values beginning with `_` are reserved for
+implementation-specific extensions. Other unknown values are reserved for
+future ACP statuses. Clients preserve unknown strings and present a generic
+state without inferring lifecycle or control behavior.
+
+If the retained summary is available incrementally, the Agent **MAY** append one
+[content block](07-content.md) at a time:
+
+```json theme={null}
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess_abc123def456",
+    "update": {
+      "sessionUpdate": "compaction_summary_chunk",
+      "compactionId": "cmp_001",
+      "content": {
+        "type": "text",
+        "text": "## Retained context\n\n"
+      }
+    }
+  }
+}
+```
+
+`compactionId` and `content` are required and non-null on each chunk.
+Chunk `_meta` is optional and nullable, is scoped to that chunk, and has no
+patch semantics: omission and `null` both mean no chunk metadata.
+
+An update may omit `summary` to retain the streamed content. A
+non-streaming Agent can instead supply the complete summary, and a streaming
+Agent can use the same field as an authoritative replacement of content received
+so far:
+
+```json theme={null}
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess_abc123def456",
+    "update": {
+      "sessionUpdate": "compaction_update",
+      "compactionId": "cmp_001",
+      "status": "completed",
+      "summary": [
+        {
+          "type": "text",
+          "text": "## Retained context\n\nThe user is updating the ACP schema."
+        }
+      ]
+    }
+  }
+}
+```
+
+The following `compaction_update` fields are optional, nullable patches:
+
+| Field | Type | Meaning |
+| - | - | - |
+| `summary` | `ContentBlock[]` | The unencrypted, user-displayable summary content produced or retained by compaction. |
+| `error` | `string` | A human-readable error description. |
+| `_meta` | `object` | Extensible metadata for the compaction entity. |
+
+For each patch field, omission leaves the stored value unchanged, `null` clears
+it, and a concrete value replaces it. On a first-seen ID, omission and `null`
+both start with no value. `summary: []` also clears the summary.
+
+Clients apply updates and chunks in receive order for each ID. Chunks append
+to the current summary. A concrete `summary` replaces all previously
+accumulated content, and any subsequent chunks append to that replacement.
+`summary: null` or `summary: []` clears accumulated content, including partial
+output before failure or cancellation.
+
+The summary is not the Agent's complete replacement history or generic status
+text such as "Compaction completed". It **SHOULD** faithfully represent the
+retained, user-displayable summary without internal prompt framing or hidden
+instructions. Text blocks may contain Markdown. Agents **SHOULD** omit it when no
+unencrypted summary is available or when disclosure would reveal context that
+was not otherwise user-visible.
+
+During [history replay](03-session-setup.md#loading-sessions),
+compaction updates and summary chunks follow the same semantics as live delivery.
+
+Replay does not implicitly reset omitted patch fields. Agents use replacement
+or clearing summary patches as needed to avoid duplicating content the Client
+already holds.
+
+Compaction does not instruct the Client to discard earlier conversation
+history. Collapsing it is a local presentation choice. It also does not replace
+[`usage_update`](#session-usage-updates), which reports current context-window
+usage and cost rather than a compaction boundary.
+
+#### Session usage updates
 
 The Agent **MAY** also report current session context and cumulative cost state with a `usage_update`:
 
@@ -214,9 +539,11 @@ The Agent **MAY** also report current session context and cumulative cost state 
 }
 ```
 
-`used` and `size` are required and non-null token counts for the current session context. `cost` is optional and, if present, `amount` and `currency` are required. `currency` is an ISO 4217 currency code like `"USD"`.
+`used` and `size` are required and non-null token counts for the current session context. `cost` is optional and, if present, `amount` and `currency` are required. `currency` is the unit of `amount`: an ISO 4217 currency code such as `"USD"` for money, or another unit such as `"credits"`.
 
-### 4. Check for Completion
+When a session has [child sessions](17-subagents.md#usage-and-cost), its `cost` includes the costs of its descendants.
+
+### 4. Check for completion
 
 If there are no pending tool calls, the turn ends and the Agent **MUST** respond to the original `session/prompt` request with a `StopReason`:
 
@@ -232,7 +559,7 @@ If there are no pending tool calls, the turn ends and the Agent **MUST** respond
 
 Agents **MAY** stop the turn at any point by returning the corresponding [`StopReason`](#stop-reasons).
 
-### 5. Tool Invocation and Status Reporting
+### 5. Tool invocation and status reporting
 
 Before proceeding with execution, the Agent **MAY** request permission from the Client via the `session/request_permission` method.
 
@@ -255,7 +582,7 @@ Once permission is granted (if required), the Agent **SHOULD** invoke the tool a
 
 As the tool runs, the Agent **MAY** send additional updates, providing real-time feedback about tool execution progress.
 
-While tools execute on the Agent, they **MAY** leverage Client capabilities such as the file system (`fs`) methods to access resources within the Client's environment.
+While tools execute on the Agent, they **MAY** use Client capabilities such as the file system (`fs`) methods to access resources within the Client's environment.
 
 When the tool completes, the Agent sends another update with the final status and any content:
 
@@ -283,35 +610,41 @@ When the tool completes, the Agent sends another update with the final status an
 }
 ```
 
-<Card icon="hammer" horizontal href="/protocol/v1/tool-calls">
-  Learn more about Tool Calls
-</Card>
+> [card]
+>
+> Learn more about Tool Calls
+>
+> [Open](08-tool-call.md)
 
-### 6. Continue Conversation
+### 6. Continue conversation
 
 The Agent sends the tool results back to the language model as another request.
 
 The cycle returns to [step 2](#2-agent-processing), continuing until the language model completes its response without requesting additional tool calls or the turn gets stopped by the Agent or cancelled by the Client.
 
-## Stop Reasons
+## Stop reasons
 
-When an Agent stops a turn, it must specify the corresponding `StopReason`:
+When an Agent stops a turn, it **MUST** specify the corresponding `StopReason`:
 
-<ResponseField name="end_turn">
-  The language model finishes responding without requesting more tools
-</ResponseField>
+**end\_turn**
 
-<ResponseField name="max_tokens">
-  The maximum token limit is reached
-</ResponseField>
+The language model finishes responding without requesting more tools
 
-<ResponseField name="max_turn_requests">
-  The maximum number of model requests in a single turn is exceeded
-</ResponseField>
+**max\_tokens**
 
-<ResponseField name="refusal">The Agent refuses to continue</ResponseField>
+The maximum token limit is reached
 
-<ResponseField name="cancelled">The Client cancels the turn</ResponseField>
+**max\_turn\_requests**
+
+The maximum number of model requests in a single turn is exceeded
+
+**refusal**
+
+The Agent refuses to continue
+
+**cancelled**
+
+The Client cancels the turn
 
 ## Cancellation
 
@@ -335,18 +668,18 @@ When the Agent receives this notification, it **SHOULD** stop all language model
 
 After all ongoing operations have been successfully aborted and pending updates have been sent, the Agent **MUST** respond to the original `session/prompt` request with the `cancelled` [stop reason](#stop-reasons).
 
-<Warning>
-  API client libraries and tools often throw an exception when their operation is aborted, which may propagate as an error response to `session/prompt`.
-
-Clients often display unrecognized errors from the Agent to the user, which would be undesirable for cancellations as they aren't considered errors.
-
-Agents **MUST** catch these errors and return the semantically meaningful `cancelled` stop reason, so that Clients can reliably confirm the cancellation.
-</Warning>
+> [!WARNING]
+>
+> API client libraries and tools often throw an exception when their operation is aborted, which may propagate as an error response to `session/prompt`.
+>
+> Clients often display unrecognized errors from the Agent to the user, which would be undesirable for cancellations as they aren't considered errors.
+>
+> Agents **MUST** catch these errors and return the semantically meaningful `cancelled` stop reason, so that Clients can reliably confirm the cancellation.
 
 The Agent **MAY** send `session/update` notifications with content or tool call updates after receiving the `session/cancel` notification, but it **MUST** ensure that it does so before responding to the `session/prompt` request.
 
 The Client **SHOULD** still accept tool call updates received after sending `session/cancel`.
 
----
+***
 
 Once a prompt turn completes, the Client may send another `session/prompt` to continue the conversation, building on the context established in previous turns.

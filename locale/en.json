@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "ACP agent switch",
-    "description": "Switch the native DSH conversation to a local ACP v1 stdio agent. Use the agent menu at the lower left of the composer to select one, or open 「添加 Agent」 and 「管理 Agent」; type /acp <name> to search the bundled official ACP Registry snapshot. Messages, drafts, attachments and the session list stay in DSH. Registry entries show official icons and manual agents use a default fallback. Only run trusted programs: agents run as your system user and may download third-party packages on first use. Configuration, credentials and session data are stored under DSH_HOME/acp-switch; the local gateway is off by default. Requires DSH 0.3.0-rc.4 or newer and ACP v1."
+    "description": "Switch local ACP agents from the lower left of the composer. Only run trusted programs; first use may download third-party packages."
   }
 }

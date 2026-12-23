@@ -1,7 +1,4 @@
-> ## Documentation Index
->
-> Fetch the complete documentation index at: https://agentclientprotocol.com/llms.txt
-> Use this file to discover all available pages before exploring further.
+> [ACP v1 index](README.md) · [Original page](https://agentclientprotocol.com/protocol/v1/elicitation) · Links adapted for local reading.
 
 # Elicitation
 
@@ -12,8 +9,8 @@ Client. It is based on the locked
 [MCP 2026-07-28 release-candidate elicitation specification](https://modelcontextprotocol.io/specification/draft/client/elicitation)
 and supports two modes:
 
-- **Form mode** collects non-sensitive data using a restricted JSON Schema.
-- **URL mode** opens an out-of-band interaction for sensitive or externally
+* **Form mode** collects non-sensitive data using a restricted JSON Schema.
+* **URL mode** opens an out-of-band interaction for sensitive or externally
   hosted workflows such as OAuth.
 
 ## User interaction requirements
@@ -28,7 +25,7 @@ understand what is requested and why.
 ## Checking support
 
 Clients advertise elicitation support in `clientCapabilities.elicitation`
-during [initialization](/protocol/v1/initialization#client-capabilities).
+during [initialization](01-initialization.md#client-capabilities).
 
 ```json theme={null}
 {
@@ -43,12 +40,12 @@ during [initialization](/protocol/v1/initialization#client-capabilities).
 
 Capability objects have the following semantics:
 
-- An omitted or `null` top-level `elicitation` field means elicitation is
+* An omitted or `null` top-level `elicitation` field means elicitation is
   unsupported.
-- Form support exists only when `form` is explicitly present and non-null. URL
+* Form support exists only when `form` is explicitly present and non-null. URL
   support exists only when `url` is explicitly present and non-null.
-- An omitted or `null` mode field means that mode is not advertised.
-- A present capability object may advertise zero, one, or both modes. `{}` and
+* An omitted or `null` mode field means that mode is not advertised.
+* A present capability object may advertise zero, one, or both modes. `{}` and
   `{"form":null,"url":null}` advertise no supported modes.
 
 This deliberately differs from the MCP 2026-07-28 release candidate, where an
@@ -61,14 +58,14 @@ Agents **MUST NOT** request a mode the Client has not advertised. Agents
 ## Creating an elicitation
 
 The Agent sends an `elicitation/create` request directly over the ACP
-connection. This adapts the MCP 2026-07-28 data model. ACP also requires `mode` explicitly; it does
+connection. This adapts the MCP 2026-07-28 data model. ACP also requires `mode` explicitly. It does
 not apply MCP's omitted-mode form default.
 
 Scope is represented with flattened fields:
 
-- `sessionId` for a session-scoped request. It can also include `toolCallId` to
+* `sessionId` for a session-scoped request. It can also include `toolCallId` to
   associate the request with a tool call in that session.
-- `requestId` for a request-scoped interaction outside a session.
+* `requestId` for a request-scoped interaction outside a session.
 
 Agents **MUST** bind each elicitation and related state to the receiving Client
 connection and, when authentication exists, the verified user identity. A
@@ -112,7 +109,7 @@ refresh tokens, private keys, recovery codes, or payment credentials. Ordinary
 profile information such as a name, email address, or username is not
 categorically prohibited. Agents **MUST** use URL mode for sensitive
 interactions. If the Client does not support URL mode, the Agent **MUST NOT**
-fall back to form mode; it must use another safe flow or fail the operation.
+fall back to form mode. It **MUST** use another safe flow or fail the operation.
 
 ### URL mode
 
@@ -142,12 +139,12 @@ over ACP or place them in Client or model context.
 
 The Client responds with one of three actions:
 
-- `accept`: the user submitted or consented to the interaction.
-- `decline`: the user explicitly declined.
-- `cancel`: the user dismissed the interaction without choosing.
+* `accept`: the user submitted or consented to the interaction.
+* `decline`: the user explicitly declined.
+* `cancel`: the user dismissed the interaction without choosing.
 
-The `content` field is optional on `accept`; receivers treat omission and `null`
-equivalently. It is only meaningful for `accept`; receivers ignore it for
+The `content` field is optional on `accept`. Receivers treat omission and `null`
+equivalently. It is only meaningful for `accept`. Receivers ignore it for
 `decline` and `cancel`. For an accepted form elicitation, `content` **SHOULD**
 conform to the requested schema. For an accepted URL elicitation, clients
 normally omit `content` because the interaction happens out of band.
@@ -178,21 +175,21 @@ These requirements adapt MCP's
 [Safe URL Handling](https://modelcontextprotocol.io/specification/draft/client/elicitation#safe-url-handling)
 rules to ACP.
 
-- Agents **MUST NOT** put credentials, personal data, or pre-authenticated
+* Agents **MUST NOT** put credentials, personal data, or pre-authenticated
   access in the URL and **SHOULD** use HTTPS outside development.
-- Agents **SHOULD NOT** include URLs intended to be clickable in any field of a
+* Agents **SHOULD NOT** include URLs intended to be clickable in any field of a
   form-mode request.
-- Clients **MUST NOT** prefetch the URL or open it without explicit user
+* Clients **MUST NOT** prefetch the URL or open it without explicit user
   consent. They **MUST** show the full URL before asking for consent.
-- Clients **MUST** open the URL in a secure context that prevents the Client or
+* Clients **MUST** open the URL in a secure context that prevents the Client or
   Agent's language model from inspecting the page or user input.
-- Clients **SHOULD** highlight the domain and warn about suspicious or
+* Clients **SHOULD** highlight the domain and warn about suspicious or
   ambiguous URLs, including Punycode domains.
-- Clients **SHOULD NOT** render a URL as clickable in any elicitation field
+* Clients **SHOULD NOT** render a URL as clickable in any elicitation field
   except the `url` field of a URL-mode request, subject to the restrictions
   above.
-- The Agent **MUST** verify that the authenticated user who started the
+* The Agent **MUST** verify that the authenticated user who started the
   elicitation is the same user who completes the external interaction.
 
-See the [schema reference](/protocol/v1/schema#elicitation%2Fcreate) for the
+See the [schema reference](23-schema.md#elicitationcreate) for the
 complete request and response types.

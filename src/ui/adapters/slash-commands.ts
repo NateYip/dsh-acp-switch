@@ -1,5 +1,6 @@
 // The stored DSH command token is deliberately distinct from both a native
 // command and the text sent to the agent. It also survives draft restoration.
+import { t } from '../locales/index.js'
 import type {
   Scope,
   Channel,
@@ -21,7 +22,7 @@ export type CommandBus = Pick<
   request(method: 'command', data: Inputs['command']): Promise<void>
 }
 const prefix = '/acp:'
-const stale = '当前 Agent 或指令列表已变化，请重新选择指令'
+const stale = () => t('session.staleCommand')
 
 function commands(s: State) {
   return s.selected && !s.offline && s.commandRevision
@@ -47,7 +48,7 @@ async function serializeArgs(bus: CommandBus, actx: unknown, args: string) {
   for (const ref of occurrences) {
     const at = ref.offset - start
     if (at < offset || args.slice(at, at + ref.length) !== ref.clipboardText)
-      throw Error('附件引用已变化，请重新选择')
+      throw Error(t('session.staleAttachment'))
     result += args.slice(offset, at)
     result += await bus.serializeReference(actx, ref, signal)
     offset = at + ref.length
@@ -57,7 +58,7 @@ async function serializeArgs(bus: CommandBus, actx: unknown, args: string) {
 
 function commandClaim(bus: CommandBus, command: AvailableCommand) {
   const { selected, commandRevision } = bus.get()
-  if (!selected || !commandRevision) throw Error(stale)
+  if (!selected || !commandRevision) throw Error(stale())
   const { name } = command
   return {
     name: 'acp:' + name,
@@ -71,8 +72,8 @@ function commandClaim(bus: CommandBus, command: AvailableCommand) {
         s.selected?.id !== selected.id ||
         s.commandRevision !== commandRevision
       )
-        throw Error(stale)
-      if (s.pending) throw Error('请等待当前操作完成')
+        throw Error(stale())
+      if (s.pending) throw Error(t('session.wait'))
       await bus.request('command', {
         id: selected.id,
         commandRevision,
@@ -129,7 +130,7 @@ export function commandSource(
           name: '/' + c.name,
           description: c.description,
           hint: c.input?.hint,
-          section: (agent?.name || 'ACP') + ' · Agent 指令',
+          section: t('session.commandSection', { name: agent?.name || 'ACP' }),
           icon: iconForAgent(agent?.registryId),
           value: s.commandRevision,
         }))
@@ -169,7 +170,7 @@ export function commandSource(
         signal.throwIfAborted()
         c = find(bus.get(), token)
       }
-      if (!c) throw Error('当前 Agent 未提供此指令，请输入 / 查看可用指令')
+      if (!c) throw Error(t('session.unknownCommand'))
       return { claim: commandClaim(bus, c) }
     },
   }

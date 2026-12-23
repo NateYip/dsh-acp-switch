@@ -6,12 +6,17 @@ import { check } from '../shared/check.js'
 import { resolve, isAbsolute } from 'node:path'
 export type SessionMethod =
   | 'state'
+  | 'rename'
+  | 'cancelChild'
+  | 'dismissNotice'
   | 'config'
   | 'forget'
   | 'close'
   | 'disconnect'
   | 'connect'
   | 'login'
+  | 'terminalLogin'
+  | 'loginIO'
   | 'logout'
   | 'new'
   | 'list'
@@ -32,9 +37,37 @@ export class SessionService {
     const row = p.id ? db.get(p.id) : null
     const agent = row?.agent ?? p.agent
     const cwd = row?.cwd ?? p.cwd
-    check(cwd && isAbsolute(cwd), '请填写绝对工作目录')
+    check(cwd && isAbsolute(cwd), 'error.absoluteCwd')
     const dir = resolve(cwd)
     const live = this.agents.link(agent, dir, false)
+    if (method === 'loginIO') {
+      const login = live?.login
+      check(
+        login &&
+          live &&
+          login.id === p.loginId &&
+          login.session === p.session &&
+          agent,
+        'error.loginClosed',
+      )
+      if (p.cancel) {
+        login.close()
+        live.login = undefined
+        return { status: 'cancelled', output: '' }
+      }
+      const result = await login.exchange(p.input, p.cols)
+      check(live.login === login, 'error.loginCancelled')
+      if (result.status !== 'running') {
+        login.close()
+        live.login = undefined
+        if (result.status === 'success') {
+          live.close()
+          const connected = await this.agents.link(agent, dir).ready
+          connected.noticeKey = 'error.terminalComplete'
+        }
+      }
+      return result
+    }
     if (method === 'state') {
       const state = row && live?.sessions.get(row.sid)
       return {
@@ -56,24 +89,51 @@ export class SessionService {
         notice: live?.notice,
         gateway,
         questions: [...this.agents.links.values()].flatMap((x) =>
-          x.questions
-            .items()
-            .map((q) => ({ ...q, agent: x.agent.name, cwd: x.cwd })),
+          x.questions.items().map((q) => x.question(q)),
         ),
       }
     }
-    check(agent, '请先添加 Agent')
+    check(agent, 'error.addAgent')
     db.agent(agent)
     const idle = () =>
       check(
         !db.list().some((c) => c.agent === agent && busy.has(c.id)),
-        '请先停止进行中的任务',
+        'error.stopRunning',
       )
-    if (row) check(!busy.has(row.id), '请先停止当前任务')
+    if (method === 'cancelChild' || method === 'dismissNotice') {
+      check(
+        row && live && live.active.get(row.sid) === row.id,
+        'error.disconnected',
+      )
+      if (method === 'cancelChild')
+        return live.cancelChild(row.sid, p.childId, p.cancelKey)
+      const state = live.sessions.get(row.sid)!
+      state.notices = state.notices.filter((n) => n.id !== p.noticeId)
+      return
+    }
+    if (method === 'terminalLogin') {
+      idle()
+      check(
+        live &&
+          !live.questions.pending.size &&
+          ![...live.active.keys()].some((sid) =>
+            live.children
+              .list(sid)
+              .some(
+                (c) => c.state === 'running' || c.state === 'requires_action',
+              ),
+          ),
+        'error.connect',
+      )
+      return live.startLogin(p)
+    }
+    check(!live?.login || method === 'disconnect', 'error.finishLogin')
+    if (row && method !== 'rename')
+      check(!busy.has(row.id), 'error.stopCurrent')
     if (method === 'config') {
       check(
         row && live && live.active.get(row.sid) === row.id,
-        '请重新连接此 Agent',
+        'error.reconnect',
       )
       busy.set(row.id, { configuring: true })
       try {
@@ -84,7 +144,7 @@ export class SessionService {
       return
     }
     if (method === 'forget' || method === 'close') {
-      check(row, '未选择会话')
+      check(row, 'error.noSelection')
       await live?.end(row.sid)
       if (method === 'forget') db.remove(row.id)
       return
@@ -103,36 +163,48 @@ export class SessionService {
           l.info.authMethods?.some(
             (m) => m.id === p.methodId && !('type' in m),
           ),
-          '没有此认证方法',
+          'error.authMethod',
         )
         await l.request('authenticate', { methodId: p.methodId })
         l.auth = undefined
         await l.refreshAuth()
-        l.notice = '已完成登录'
+        l.noticeKey = 'error.signedIn'
         return
       case 'logout':
         idle()
-        check(l.caps.auth?.logout, '不支持登出')
+        check(l.caps.auth?.logout, 'error.logout')
         await l.request('logout', {})
         l.close()
         return
       case 'new':
         return l.open()
       case 'list':
-        check(l.sc.list, '不支持列出会话')
+        check(l.sc.list, 'error.list')
         return l.request('session/list', {
           cwd: dir,
           ...(p.cursor != null ? { cursor: p.cursor } : {}),
         })
       case 'open':
+      case 'rename':
       case 'delete': {
         const sid = row?.sid || p.sid
-        check(sid, '缺少会话 ID')
+        check(sid, 'error.sessionId')
+        l.checkRoot(sid)
         const known =
           row ?? db.list(dir).find((c) => c.agent === agent && c.sid === sid)
         if (method === 'open') return l.open(known, p.mode, sid)
-        check(l.sc.delete, '不支持删除会话')
-        check(!known || !busy.has(known.id), '请先停止任务')
+        if (method === 'rename') {
+          check(l.sc.title, 'error.rename')
+          const { title } = await l.request('session/set_title', {
+            sessionId: sid,
+            title: p.title,
+          })
+          check(title?.trim(), 'error.title')
+          if (known) db.setTitle(known.id, title)
+          return title
+        }
+        check(l.sc.delete, 'error.delete')
+        check(!known || !busy.has(known.id), 'error.stop')
         await l.end(sid)
         await l.request('session/delete', { sessionId: sid })
         if (known) db.remove(known.id)

@@ -153,12 +153,12 @@ export async function addPreset(
   const item = (await discover(db.agents, dirs)).find(
     (a) => a.id === registryId,
   )
-  check(item, '请重新选择 Agent')
+  check(item, 'error.selectAgent')
   check(
     item.command &&
       item.command === command &&
       JSON.stringify(args) === JSON.stringify(item.args),
-    '启动命令发生变化，请重新检测并确认',
+    'error.launchChanged',
   )
   const existing = db.agents.find(
     (a) => a.id === item.installed || a.registryId === registryId,
@@ -167,7 +167,7 @@ export async function addPreset(
     check(
       existing.command === item.command &&
         JSON.stringify(existing.args) === JSON.stringify(item.args),
-      '配置已存在，请在管理 Agent 中选择',
+      'error.existingAgent',
     )
     return existing
   }
@@ -224,13 +224,13 @@ export class Suggestions {
         const session = exec.agent?.id
         check(
           session && exec.agent?.session.header.origin !== 'subagent',
-          '请在主会话中操作',
+          'error.mainSession',
         )
         check(
           typeof query === 'string' &&
             query.length <= 96 &&
             ['search', 'propose'].includes(action),
-          '请输入 Agent 名称',
+          'error.agentName',
         )
         exec.signal.throwIfAborted()
         const items = search(await discover(this.db.agents), query)

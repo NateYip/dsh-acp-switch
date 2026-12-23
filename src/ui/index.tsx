@@ -1,8 +1,16 @@
-import { channel } from './api/channel.js'
-import type { Channel, UiContext, Props, TailProps } from './types.js'
+import { channel, localizedMessage, rpcError } from './api/channel.js'
+import { display, installLocale, namespace, t } from './locales/index.js'
+import type {
+  Channel,
+  ChatNodeProps,
+  ComposerProps,
+  Listener,
+  Props,
+  UiContext,
+} from './types.js'
 import type { Rpc } from '../shared/contracts.js'
 import { useData, useTurnEvents } from './hooks/use-session.js'
-import React, { useLayoutEffect, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useState } from 'react'
 import {
   Button,
   Menu,
@@ -20,28 +28,66 @@ import { Manage } from './components/settings.js'
 import { AgentIcon } from './components/icon.js'
 import { Picker, registerSources } from './components/references.js'
 import { Activity, Question } from './components/messages.js'
+import { SessionUpdates } from './components/session-updates.js'
+import type { RenderApproval } from './adapters/approval.js'
+import {
+  ACP_ACTIVITY_KIND,
+  acpActivityDefinition,
+} from './adapters/chat-activity.js'
+import {
+  createApprovalPublisher,
+  selectAcpQuestion,
+} from './adapters/composer-approval.js'
 import { attachModels } from './adapters/model-directory.js'
 import css from './style.css'
+import globalCss from './global-agents.css'
+import { PluginSettings } from './components/plugin-settings.js'
 
 export const inject = [
   'slots',
+  'locale',
   'connection',
   'sessions',
   'conversation',
+  'uiConversation',
+  'uiSession',
   'inputTriggers',
   'sidebarRight',
   'modelDirectories',
 ]
 
-function Tail({ bus, turn, openFile }: TailProps) {
-  const closed = !!turn.end
-  const events = useTurnEvents(bus, turn.turn, closed)
+function ChatActivity({ bus, node, openFile }: ChatNodeProps) {
+  const { turn, closed } = node.data
+  useEffect(() => {
+    if (!closed) void bus.refresh()
+  }, [bus, turn, closed])
+  const events = useTurnEvents(bus, turn, closed)
   return events.length ? (
-    <div className="acp-ui">
+    <div className="acp-ui acp-flow-activity">
       <Activity events={events} bus={bus} live={!closed} openFile={openFile} />
     </div>
   ) : null
 }
+
+function ComposerQuestion({ matched, renderFactorySlot }: ComposerProps) {
+  const bus = matched.bus
+  const s = useData(bus)
+  const q = s.questions[0]
+  if (!q || s.manage) return null
+  return (
+    <Question
+      key={q.id}
+      q={q}
+      renderFactorySlot={renderFactorySlot}
+      canAnswer={() => bus.get().questions.some((item) => item.id === q.id)}
+      respond={async (answer, native) => {
+        const result = await bus.run('answer', { request: q.id, ...answer })
+        if (native && !result.ok) throw Error(result.error.message)
+      }}
+    />
+  )
+}
+
 export function apply(ctx: UiContext) {
   const rpc: Rpc = async (method, payload, signal) => {
     const result = await ctx.connection.rpc.call(
@@ -50,42 +96,108 @@ export function apply(ctx: UiContext) {
       JSON.parse(JSON.stringify(payload)),
       signal ?? new AbortController().signal,
     )
-    if (!result.ok) throw new Error(result.error.message)
+    if (!result.ok) throw rpcError(result.error)
     return result.value
   }
   const channels = new Map<string, Channel>()
+  const cleanups: Listener[] = []
+  const approvals = createApprovalPublisher(ctx)
+  ctx.effect(() => {
+    return () => {
+      for (const stop of cleanups.splice(0)) stop()
+      approvals.dispose()
+    }
+  }, 'ACP approvals')
+  ctx.effect(
+    () =>
+      installLocale(ctx.locale, () =>
+        channels.forEach((bus) => bus.update({})),
+      ),
+    'ACP translations',
+  )
   function inject(session: string) {
-    if (!channels.has(session))
-      channels.set(session, channel(ctx, session, rpc))
+    if (!channels.has(session)) {
+      const bus = channel(ctx, session, rpc)
+      channels.set(session, bus)
+      cleanups.push(approvals.track(session, bus))
+    }
     return { bus: channels.get(session)! }
   }
   registerSources(ctx, (id) => inject(id).bus)
+  ctx.slots.inject('plugins.bundle.config', () =>
+    ctx.slots.register(
+      {
+        name: 'plugins.bundle.config',
+        key: 'dsh-acp-switch',
+        locale: namespace,
+      },
+      () => <PluginSettings ctx={ctx} rpc={rpc} />,
+    ),
+  )
   const style = document.createElement('style')
-  style.textContent = css
+  style.textContent = css + '\n' + globalCss
   ctx.effect(() => {
     document.head.append(style)
     return () => style.remove()
   }, 'ACP styles')
-  for (const [name, Component, order] of [
-    ['conversation.input.left', Selector, 12],
-    ['conversation.input.dock', Dock, 12],
-    ['conversation.chat.turnTail', Tail, 18],
-  ] as const) {
-    ctx.slots.inject(name, () =>
-      ctx.slots.register(
+  if (ctx.uiConversation) {
+    ctx.effect(
+      () => ctx.uiConversation!.events.register(acpActivityDefinition),
+      'ACP chat activity node',
+    )
+    ctx.slots.inject('conversation.chat.node', () =>
+      ctx.slots.register<ChatNodeProps>(
         {
-          name,
-          id: 'acp-switch',
-          order,
-          inject:
-            Component === Tail
-              ? (session) => ({ ...inject(session), session })
-              : inject,
+          name: 'conversation.chat.node',
+          key: ACP_ACTIVITY_KIND,
+          locale: namespace,
+          inject: (session) => ({ ...inject(session), session }),
         },
-        Component,
+        ChatActivity,
       ),
     )
   }
+  if (approvals.available) {
+    ctx.slots.inject('conversation.composer', () =>
+      ctx.slots.register<ComposerProps>(
+        {
+          name: 'conversation.composer',
+          id: 'acp-switch',
+          priority: 2,
+          locale: namespace,
+          select: selectAcpQuestion,
+        },
+        ComposerQuestion,
+      ),
+    )
+  }
+  ctx.slots.inject('conversation.input.left', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.input.left',
+        id: 'acp-switch',
+        locale: namespace,
+        order: 12,
+        inject,
+      },
+      Selector,
+    ),
+  )
+  ctx.slots.inject('conversation.input.dock', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.input.dock',
+        id: 'acp-switch',
+        locale: namespace,
+        order: 12,
+        inject: (session) => ({
+          ...inject(session),
+          composerTakeover: approvals.available,
+        }),
+      },
+      Dock,
+    ),
+  )
 }
 
 function Selector({ bus }: { bus: Channel }) {
@@ -104,38 +216,63 @@ function Selector({ bus }: { bus: Channel }) {
     } catch {
       bus.update({
         modelFallback: true,
-        error: '无法接入当前 DSH 的模型菜单，请在「管理 Agent」中切换模型。',
+        error: () => t('menu.modelFallback'),
       })
     }
   }, [bus, useAgentModels])
-  const connecting = s.pending && s.operation !== 'config'
   const current = s.agents.find((x) => x.id === selected)
+  const preferred = s.preferences?.defaultAgent
+  const label = !s.pending
+    ? current?.name || t('menu.native')
+    : ['connect', 'bind', 'adopt'].includes(s.operation ?? '')
+      ? t('menu.connecting')
+      : t('settings.working')
   const items = [
     {
       id: 'native',
-      label: 'DSH 原生',
+      label: t('menu.native'),
       icon: <Agents size={16} />,
       disabled: s.busy,
     },
-    ...s.agents.map((a) => ({
-      id: a.id,
-      label: a.name,
-      icon: <AgentIcon registryId={a.registryId} name={a.name} size={16} />,
-      disabled: s.busy,
-    })),
+    ...s.agents
+      .toSorted(
+        (a, b) => Number(b.id === preferred) - Number(a.id === preferred),
+      )
+      .map((a) => ({
+        id: a.id,
+        label:
+          a.id === preferred ? t('plugin.preferred', { name: a.name }) : a.name,
+        icon: <AgentIcon registryId={a.registryId} name={a.name} size={16} />,
+        disabled: s.busy,
+      })),
     { id: 'line', type: 'separator' },
     ...(selected
       ? [
           {
             id: 'files',
-            label: '添加文件或音频',
+            label: t('menu.files'),
             icon: <Paperclip size={16} />,
           },
         ]
       : []),
-    { id: 'browse', label: '添加 Agent', icon: <Plus size={16} /> },
+    { id: 'browse', label: t('menu.add'), icon: <Plus size={16} /> },
     ...(s.agents.length
-      ? [{ id: 'manage', label: '管理 Agent', icon: <Settings size={16} /> }]
+      ? [
+          {
+            id: 'manage',
+            label: t('plugin.session'),
+            icon: <Agents size={16} />,
+          },
+        ]
+      : []),
+    ...(bus.openSettings
+      ? [
+          {
+            id: 'plugin-settings',
+            label: t('plugin.title'),
+            icon: <Settings size={16} />,
+          },
+        ]
       : []),
   ]
   return (
@@ -153,23 +290,23 @@ function Selector({ bus }: { bus: Channel }) {
           variant="toolbar"
           size="sm"
           disabled={s.pending}
-          aria-label={'切换 Agent · ' + (current?.name || 'DSH 原生')}
+          aria-label={s.pending ? label : t('menu.switch', { name: label })}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => {
             toggle(!open)
             if (!open) void bus.refresh()
           }}
-          title={current?.name || 'DSH 原生'}
+          title={label}
         >
-          {connecting ? (
+          {s.pending ? (
             <StateDot state="ongoing" />
           ) : current ? (
             <AgentIcon registryId={current.registryId} name={current.name} />
           ) : (
             <Agents size={16} />
           )}
-          <span>{connecting ? '连接中…' : current?.name || 'DSH 原生'}</span>
+          <span className="acp-picker-label">{label}</span>
           <Down size={12} />
         </Button>
       }
@@ -178,7 +315,14 @@ function Selector({ bus }: { bus: Channel }) {
       onClose={() => toggle(false)}
       onSelect={(id) => {
         toggle(false)
-        if (id === 'manage') bus.show(id, selected || s.agents[0]?.id)
+        if (id === 'plugin-settings') bus.openSettings?.()
+        else if (id === 'manage')
+          bus.show(
+            id,
+            selected ||
+              s.agents.find((a) => a.id === preferred)?.id ||
+              s.agents[0]?.id,
+          )
         else if (id === 'browse' || id === 'files') bus.show(id)
         else if (id !== (selected || 'native') || (selected && !s.config))
           void bus.run('bind', { agent: id === 'native' ? '' : id })
@@ -186,22 +330,36 @@ function Selector({ bus }: { bus: Channel }) {
     />
   )
 }
-function Approval({ s, bus }: Props) {
-  const q = s.questions[0]
+function Approval({
+  s,
+  bus,
+  renderFactorySlot,
+  showQuestion = true,
+}: Props & { renderFactorySlot?: RenderApproval; showQuestion?: boolean }) {
+  const q = showQuestion ? s.questions[0] : undefined
   const proposal = s.proposal
   const dismiss = () =>
     bus
       .request('dismiss', { proposal: proposal!.id })
-      .then(bus.refresh, (e) => bus.update({ error: e.message }))
-  if (!q && !s.error && (!proposal || s.manage)) return null
+      .then(bus.refresh, (e) =>
+        bus.update({ error: () => localizedMessage(e) }),
+      )
+  if (
+    !q &&
+    !s.error &&
+    (!proposal || s.manage) &&
+    !s.notices?.length &&
+    !s.children?.length
+  )
+    return null
   return (
     <div className="acp-ui acp-approval">
       {s.error && (
         <div className="acp-line acp-error" role="alert">
-          <span className="acp-grow">{s.error}</span>
+          <span className="acp-grow">{display(s.error)}</span>
           <Button
             size="sm"
-            aria-label="关闭提示"
+            aria-label={t('menu.dismissError')}
             onClick={() => bus.update({ error: null })}
           >
             <Close size={14} />
@@ -212,7 +370,12 @@ function Approval({ s, bus }: Props) {
         <Question
           key={q.id}
           q={q}
-          respond={(answer) => bus.run('answer', { request: q.id, ...answer })}
+          renderFactorySlot={renderFactorySlot}
+          canAnswer={() => bus.get().questions.some((item) => item.id === q.id)}
+          respond={async (answer, native) => {
+            const result = await bus.run('answer', { request: q.id, ...answer })
+            if (native && !result.ok) throw Error(result.error.message)
+          }}
         />
       ) : proposal && !s.manage ? (
         <div className="acp-line acp-proposal">
@@ -223,12 +386,14 @@ function Approval({ s, bus }: Props) {
           />
           <div className="acp-grow">
             <strong>
-              {proposal.name ? '添加或使用 ' + proposal.name : '选择 ACP Agent'}
+              {proposal.name
+                ? t('menu.propose', { name: proposal.name })
+                : t('menu.choose')}
             </strong>
-            <small>来自本次对话的建议 · 尚未运行</small>
+            <small>{t('menu.suggestion')}</small>
           </div>
           <Button size="sm" onClick={dismiss}>
-            忽略
+            {t('menu.ignore')}
           </Button>
           <Button
             size="sm"
@@ -238,48 +403,50 @@ function Approval({ s, bus }: Props) {
               void dismiss()
             }}
           >
-            查看配置
+            {t('menu.review')}
           </Button>
         </div>
       ) : null}
+      {s.selected && <SessionUpdates key={s.selected.id} s={s} bus={bus} />}
     </div>
   )
 }
-function Dock({ bus }: { bus: Channel }) {
+function Dock({
+  bus,
+  renderFactorySlot,
+  composerTakeover = false,
+}: {
+  bus: Channel
+  renderFactorySlot?: RenderApproval
+  composerTakeover?: boolean
+}) {
   const s = useData(bus)
   if (!s.manage)
     return (
-      <>
-        <Approval s={s} bus={bus} />
-        {s.activeTurn != null && s.turns?.includes(s.activeTurn) && (
-          <div className="acp-live">
-            <Tail
-              key={s.activeTurn}
-              bus={bus}
-              session={s.session}
-              turn={{ turn: s.activeTurn }}
-            />
-          </div>
-        )}
-      </>
+      <Approval
+        s={s}
+        bus={bus}
+        renderFactorySlot={renderFactorySlot}
+        showQuestion={!composerTakeover}
+      />
     )
   const names = {
-    browse: '添加 Agent',
-    manage: '管理 Agent',
-    manual: '手动添加',
-    edit: '编辑 Agent',
-    files: '添加文件或音频',
+    browse: t('menu.add'),
+    manage: t('menu.manage'),
+    manual: t('menu.manual'),
+    edit: t('menu.edit'),
+    files: t('menu.files'),
   }
   return (
     <Modal
       open
-      title={s.page ? names[s.page] : '管理 Agent'}
+      title={s.page ? names[s.page] : names.manage}
       onClose={bus.close}
-      closeLabel="关闭"
+      closeLabel={t('menu.close')}
       className="acp-modal acp-ui"
       contentClassName="acp-modal-content"
     >
-      <Approval s={s} bus={bus} />
+      <Approval s={s} bus={bus} renderFactorySlot={renderFactorySlot} />
       <div className="acp-body" key={s.page}>
         {s.page === 'browse' ? (
           <Browse bus={bus} s={s} />

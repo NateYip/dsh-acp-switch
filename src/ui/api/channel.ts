@@ -11,12 +11,56 @@ import type {
   Outputs,
   Listener,
 } from '../types.js'
-import type { Method, Params, Rpc } from '../../shared/contracts.js'
+import type { Method, Params, Rpc, Results } from '../../shared/contracts.js'
 import type { Menu } from '../../shared/events.js'
-import { messageOf } from '../../shared/check.js'
+import { AcpError, type MessageKey } from '../../shared/check.js'
+import { zh } from '../../shared/errors.js'
+import { language, t } from '../locales/index.js'
 import { openFile } from '../adapters/open-file.js'
 
-export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
+export function localizedMessage(e: unknown) {
+  if (e instanceof AcpError) return t(e.key, e.params)
+  return e instanceof Error ? e.message : t('error.unknown')
+}
+
+export function rpcError({
+  code,
+  message,
+  details,
+}: {
+  code: string
+  message: string
+  details?: Record<string, unknown>
+}) {
+  const key = code.replace(/^acp\//, 'error.') as MessageKey
+  if (!code.startsWith('acp/') || !Object.hasOwn(zh, key))
+    return new Error(message)
+  const error = new AcpError(
+    key,
+    typeof details?.name === 'string' ? { name: details.name } : {},
+  )
+  error.message = localizedMessage(error)
+  return error
+}
+
+export function channel(
+  ctx: UiContext,
+  scope: string | null,
+  rpc: Rpc,
+): Channel {
+  // The plugin page is root-scoped. Never invent a composer or send a session id.
+  const global = scope === null
+  const session = scope ?? ''
+  const allowed = new Set([
+    'discover',
+    'add',
+    'addPreset',
+    'editAgent',
+    'removeAgent',
+    'secret',
+    'gateway',
+    'savePreferences',
+  ])
   const listeners = new Set<Listener>(),
     commandListeners = new Set<Listener>()
   let state: State = {
@@ -40,42 +84,74 @@ export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
   // shared query caches, and cancel stale reads when the selection changes.
   const client = new QueryClient()
   const key = ['acp-menu', session]
-  const observer = new QueryObserver<Menu>(client, {
+  type Snapshot = Menu | Results['settings']
+  const observer = new QueryObserver<Snapshot>(client, {
     queryKey: key,
     networkMode: 'always',
     retry: false,
     gcTime: 0,
     structuralSharing: false,
-    refetchInterval: () => (state.pending || state.busy ? 400 : 2500),
+    refetchInterval: global
+      ? false
+      : () =>
+          state.pending ||
+          state.busy ||
+          state.children?.some(
+            (c) => c.state === 'running' || c.state === 'requires_action',
+          )
+            ? 400
+            : 2500,
     refetchIntervalInBackground: true,
     queryFn: ({ signal }) =>
-      rpc(
-        'menu',
-        {
-          session,
-          cwd: ctx.sessions.list.getSnapshot().byId[session]?.cwd,
-          agent: state.managed,
-          manage: state.manage,
-          commandRevision: state.commandRevision,
-        },
-        signal,
-      ),
+      global
+        ? rpc('settings', {}, signal)
+        : rpc(
+            'menu',
+            {
+              session,
+              locale: language() === 'zh' ? 'zh' : 'en',
+              cwd: ctx.sessions.list.getSnapshot().byId[session]?.cwd,
+              agent: state.managed,
+              manage: state.manage,
+              commandRevision: state.commandRevision,
+            },
+            signal,
+          ),
   })
   let unsubscribe: Listener | undefined
-  function receive(result: QueryObserverResult<Menu>) {
+  let offlineError: State['error']
+  function receive(result: QueryObserverResult<Snapshot>) {
     if (result.isFetching) return
-    if (result.isError)
-      update({ offline: true, error: messageOf(result.error) })
-    else if (result.isSuccess)
+    if (result.isError) {
+      const failure = result.error
+      offlineError = () => localizedMessage(failure)
       update({
+        offline: true,
+        children: [],
+        notices: [],
+        questions: [],
+        terminalLoginKey: undefined,
+        error: offlineError,
+      })
+    } else if (result.isSuccess) {
+      update({
+        ...(offlineError && state.error === offlineError
+          ? { error: null }
+          : {}),
         info: null,
         auth: null,
         notice: null,
+        noticeKey: undefined,
+        gatewayKey: undefined,
+        gatewayName: undefined,
+        terminalLoginKey: undefined,
         selected: null,
         chats: [],
         ...result.data,
         offline: false,
       })
+      offlineError = undefined
+    }
   }
   const refresh = async () => {
     await client.cancelQueries({ queryKey: key }, { silent: true })
@@ -93,14 +169,14 @@ export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
       message: null,
       params,
     })
-    void refresh()
+    if (!global) void refresh()
   }
   const close = () => show(null)
   const run: Run = async (method, args, then, quiet = false) => {
     if (state.pending && method !== 'answer')
       return {
         ok: false,
-        error: { code: 'acp/busy', message: '请等待当前操作完成' },
+        error: { code: 'acp/busy', message: t('error.pending') },
       }
     const changing = [
       'bind',
@@ -110,17 +186,20 @@ export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
       'delete',
       'config',
     ].includes(method)
-    const registry = ctx.conversation.blocks
+    const registry = global ? undefined : ctx.conversation.blocks
     const block = {
       reason:
-        method === 'config' ? '正在更新 ACP 会话配置…' : '正在切换 ACP Agent…',
+        method === 'config' ? t('error.updating') : t('error.switchAgent'),
     }
-    const lock = changing && !registry.storeFor(session).getSnapshot()
+    const lock =
+      changing && registry && !registry.storeFor(session).getSnapshot()
     if (lock) registry.set(session, block)
     if (method !== 'answer')
       update({ pending: true, operation: method, error: null, message: null })
     else update({ error: null })
     try {
+      if (global && !allowed.has(method))
+        throw new AcpError('error.unknownOperation')
       const data = typeof args === 'function' ? args() : args
       let value: Outputs[typeof method]
       if (method === 'adopt') {
@@ -139,17 +218,22 @@ export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
       } else
         value = (await rpc(
           method as Method,
-          {
-            session,
-            cwd: state.cwd,
-            agent: state.managed || state.selected?.agent,
-            ...data,
-          } as Params<Method>,
+          global
+            ? ((method === 'savePreferences'
+                ? data
+                : { agent: state.managed, ...data }) as Params<Method>)
+            : ({
+                session,
+                cwd: state.cwd,
+                agent: state.managed || state.selected?.agent,
+                ...data,
+              } as Params<Method>),
         )) as Outputs[typeof method]
       await then?.(value)
       return { ok: true, value }
     } catch (e) {
       if (
+        !global &&
         method === 'bind' &&
         typeof args !== 'function' &&
         'agent' in args &&
@@ -157,10 +241,14 @@ export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
         !state.manage
       )
         show('manage', args.agent)
-      if (!quiet) update({ error: messageOf(e) })
+      if (!quiet) update({ error: () => localizedMessage(e) })
       return {
         ok: false,
-        error: { code: 'acp/config', message: messageOf(e), details: {} },
+        error: {
+          code: e instanceof AcpError ? e.code : 'acp/config',
+          message: localizedMessage(e),
+          details: e instanceof AcpError ? e.params : {},
+        },
       }
     } finally {
       // Keep the composer and selection locked until they agree on the
@@ -175,6 +263,12 @@ export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
     }
   }
   return {
+    get openSettings() {
+      const navigation = ctx.get?.('pluginNavigation')
+      return navigation
+        ? () => navigation.openBundle('dsh-acp-switch')
+        : undefined
+    },
     get: () => state,
     show,
     close,
@@ -187,8 +281,13 @@ export function channel(ctx: UiContext, session: string, rpc: Rpc): Channel {
       ctx.inputTriggers
         .sessionOf(actx)
         .serializeReference(ref.source, ref.ref, signal),
-    request: (method, ...args) =>
-      rpc(method, { ...args[0], session } as Params<typeof method>),
+    request: (method, ...args) => {
+      if (global && method !== 'discover')
+        return Promise.reject(new AcpError('error.unknownOperation'))
+      return rpc(method, { ...args[0], ...(!global && { session }) } as Params<
+        typeof method
+      >)
+    },
     input: () => ctx.conversation.input.for(ctx.sessions.binding(session).ctx),
     openFile: (path, line) => openFile(ctx, session, path, line),
     subscribe: (f) => {

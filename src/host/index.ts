@@ -1,7 +1,12 @@
 import type { Host } from './dsh.js'
 import type { Server } from 'node:http'
 import { registerRpc } from './rpc.js'
-import { codeOf, messageOf, check } from '../shared/check.js'
+import {
+  Config,
+  createPreferences,
+  type PreferenceContext,
+} from './preferences.js'
+import { AcpError, problem, codeOf, messageOf, check } from '../shared/check.js'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { homedir } from 'node:os'
@@ -10,6 +15,7 @@ import { Service } from '../core/service.js'
 import { gateway } from '../infrastructure/gateway.js'
 
 import { NativeBridge } from './bridge.js'
+export { Config }
 export const inject = [
   'connection',
   'webServer',
@@ -20,10 +26,13 @@ export const inject = [
   'sessionController',
   'agentDefaultModel',
   'tools',
+  'subprocess',
 ]
-export function apply(ctx: Host) {
+export function apply(ctx: Host & PreferenceContext, config = Config({})) {
+  const preferences = createPreferences(ctx, config)
   const service = new Service(
     join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'acp-switch'),
+    ctx.subprocess,
   )
   const bridge = new NativeBridge(ctx, service)
   ctx.tools.register(bridge.suggestions.tool())
@@ -37,25 +46,32 @@ export function apply(ctx: Host) {
     server = null
     token = undefined
     service.gatewayMode = 'off'
-    service.gateway = '未启用'
+    service.gatewayStatus = { key: 'error.gatewayOff' }
   }
   async function control(action: string) {
-    if (configured) throw Error('网关由环境变量管理')
+    if (configured) throw problem('error.gatewayManaged')
     if (action === 'stop') {
       stop()
       return
     }
     if (action === 'copy' && server?.listening) return token
-    if (action !== 'start' || server) throw Error('网关状态已改变，请重试')
+    if (action !== 'start' || server) throw problem('error.gatewayChanged')
     token = randomBytes(32).toString('base64url')
-    server = gateway(service, { EKO_GATEWAY_TOKEN: token }, bridge)
-    check(server, '网关启动失败')
+    server = gateway(
+      service,
+      {
+        EKO_GATEWAY_TOKEN: token,
+        EKO_GATEWAY_PORT: String(preferences.get().gatewayPort),
+      },
+      bridge,
+    )
+    check(server, 'error.gatewayStart')
     try {
       await once(server, 'listening')
       service.gatewayMode = 'local'
     } catch (e) {
       stop()
-      throw Error('无法启动本地网关 · ' + codeOf(e))
+      throw problem('error.gatewayLocal', { name: String(codeOf(e)) })
     }
   }
   try {
@@ -65,9 +81,11 @@ export function apply(ctx: Host) {
       process.env.EKO_GATEWAY_TOKEN
     )
       server = gateway(service, process.env, bridge)
-    else service.gateway = '未启用'
   } catch (e) {
-    service.gateway = messageOf(e)
+    service.gatewayStatus =
+      e instanceof AcpError
+        ? { key: e.key, ...e.params }
+        : { text: messageOf(e) }
   }
   ctx.effect(
     () => async () => {
@@ -76,5 +94,5 @@ export function apply(ctx: Host) {
     },
     'acp-switch: shutdown',
   )
-  registerRpc(ctx, bridge, control)
+  registerRpc(ctx, bridge, control, preferences)
 }

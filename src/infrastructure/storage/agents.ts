@@ -7,14 +7,11 @@ import { randomUUID } from 'node:crypto'
 const sensitive =
   /token|password|passwd|secret|api[-_]?key|authorization|cookie|credential|private[-_]?key/i
 function validate(a: z.output<typeof config>) {
-  check(
-    !Object.keys(a.env).some((k) => sensitive.test(k)),
-    '敏感变量请使用钥匙串',
-  )
+  check(!Object.keys(a.env).some((k) => sensitive.test(k)), 'error.sensitive')
   for (const s of a.mcpServers) {
     check(
       !('env' in s ? s.env : s.headers).some((p) => sensitive.test(p.name)),
-      'MCP 配置不可存放凭据',
+      'error.mcpSecret',
     )
     if ('url' in s) {
       const u = new URL(s.url)
@@ -22,7 +19,7 @@ function validate(a: z.output<typeof config>) {
         !u.password &&
           !u.username &&
           ![...u.searchParams.keys()].some((k) => sensitive.test(k)),
-        'MCP 地址不可含凭据',
+        'error.mcpUrl',
       )
     }
   }
@@ -36,7 +33,7 @@ function validate(a: z.output<typeof config>) {
           ),
         ),
     ),
-    '启动参数不可含凭据',
+    'error.argumentSecret',
   )
 }
 
@@ -69,7 +66,7 @@ export class AgentStore {
   }
   add(input: unknown, existingId?: string) {
     const parsed = config.safeParse(input)
-    check(parsed.success, '请检查 Agent 名称、命令、MCP 或绝对目录配置')
+    check(parsed.success, 'error.agentConfig')
     validate(parsed.data)
     const existing = existingId ? this.agent(existingId) : null
     const a = {
@@ -86,11 +83,11 @@ export class AgentStore {
   }
   agent(id?: string | null) {
     const a = this.agents.find((a) => a.id === id)
-    check(a, '请先添加 Agent')
+    check(a, 'error.addAgent')
     return a
   }
   async entry(a: Agent, name: string): Promise<Credential> {
-    check(key.safeParse(name).success, '环境变量名无效')
+    check(key.safeParse(name).success, 'error.envName')
     const { AsyncEntry } = await import('@napi-rs/keyring')
     return new AsyncEntry('dsh-acp-switch', a.id + ':' + name)
   }
@@ -111,7 +108,7 @@ export class AgentStore {
     Object.assign(env, a.env)
     for (const n of a.secrets) {
       const value = await (await this.entry(a, n)).getPassword()
-      check(value, '请重新保存钥匙串变量 ' + n)
+      check(value, 'error.keychainVariable', { name: String(n) })
       env[n] = value
     }
     return env

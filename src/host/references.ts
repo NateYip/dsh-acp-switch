@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { check } from '../shared/check.js'
+import { problem, check } from '../shared/check.js'
 
 import { lookup } from 'mime-types'
 import { basename, isAbsolute, sep, extname } from 'node:path'
@@ -73,11 +73,11 @@ export async function fromDSH(
         continue
       }
       const ref = block.attachment
-      check(ref, '暂不支持此 DSH 内容类型')
+      check(ref, 'error.content')
       const name = ref.name || 'image',
         token = '@[' + name + ' · ' + randomUUID() + ']'
       if (block.type === 'image') {
-        check(ref.bytes <= limits.image, '图片超过 10 MB')
+        check(ref.bytes <= limits.image, 'error.imageSize')
         const { data } = await ctx.attachments.readImage(ref, signal)
         refs.push({
           token,
@@ -88,9 +88,9 @@ export async function fromDSH(
         })
       } else if (block.type === 'file') {
         const path = ctx.attachments.fileHostPath(ref)
-        check(path, '此附件没有本地路径')
+        check(path, 'error.noLocalPath')
         refs.push({ token, ...fileRef(path, name) })
-      } else throw new Error('暂不支持此 DSH 附件')
+      } else throw problem('error.dshAttachment')
       text += token
     }
   }
@@ -106,7 +106,7 @@ export class References {
     row: Binding | undefined,
     ...[method, p]: Call<'complete' | 'reference' | 'follow'>
   ) {
-    check(row, '请先选择 ACP Agent')
+    check(row, 'error.selectAcp')
     if (method === 'complete') {
       const prefix = p.prefix || ''
       const files = await complete(
@@ -118,7 +118,7 @@ export class References {
         ...(!f.directory ? fileRef(f.path) : {}),
       }))
     }
-    check(isAbsolute(p.path) && !/[\r\n\0"]/.test(p.path), '文件路径无效')
+    check(isAbsolute(p.path) && !/[\r\n\0"]/.test(p.path), 'error.invalidPath')
     if (method === 'follow') {
       const [path, root] = await Promise.all([
         realpath(p.path),
@@ -129,7 +129,7 @@ export class References {
         : null
     }
     const r = fileRef(p.path)
-    check((await stat(r.path)).isFile(), '请选择普通文件')
+    check((await stat(r.path)).isFile(), 'error.regularFile')
     if (p.kind === 'binary' && r.kind === 'text') delete r.mime
     if (p.kind === 'link' || p.kind === 'binary') r.kind = p.kind
     if (p.start != null) {
@@ -140,7 +140,7 @@ export class References {
           Number.isInteger(p.end) &&
           p.end !== undefined &&
           p.end >= p.start,
-        '行范围无效',
+        'error.lines',
       )
       Object.assign(r, { start: p.start, end: p.end })
     }
@@ -150,7 +150,7 @@ export class References {
     const refs = (this.references.get(p.session) || []).filter(
       (x) => x.expires > Date.now(),
     )
-    check(refs.length < 128, '请减少附件数量')
+    check(refs.length < 128, 'error.attachmentCount')
     refs.push({ ...r, token, chat: row.id, expires: Date.now() + 300000 })
     this.references.set(p.session, refs)
     return token

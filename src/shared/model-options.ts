@@ -6,6 +6,20 @@ import type {
   SessionConfigSelectGroup,
 } from '@agentclientprotocol/sdk'
 import type { Config } from './events.js'
+
+// Shared helpers also run on the Host, where there is no client locale service.
+export const modelZh = {
+  'session.enabled': '开启',
+  'session.disabled': '关闭',
+  'session.defaultModel': '默认模型',
+  'session.disconnected': '未连接',
+  'session.agentChanged': '当前 Agent 已变化，请重新选择模型',
+  'session.fixedModel': 'Agent 使用默认模型',
+  'session.unsupportedEffort': '当前模型不支持此推理强度',
+}
+type TranslateModel = (key: keyof typeof modelZh) => string
+const defaultLabel: TranslateModel = (key) => modelZh[key]
+
 export type Selection = {
   provider: string
   model: string
@@ -15,7 +29,10 @@ type Model = {
   id: string
   name: string
   description?: string
-  reasoning?: { defaultEffort: string; efforts: { id: string; name: string }[] }
+  reasoning?: {
+    defaultEffort: string
+    efforts: { id: string; name: string }[]
+  }
 }
 export type Group = { id: string; name: string; models: Model[] }
 export type Catalog = {
@@ -42,11 +59,12 @@ const effortIds = new Set([
 
 export function choices(
   option?: SessionConfigOption,
+  t: TranslateModel = defaultLabel,
 ): { name: string; value: string | boolean }[] {
   if (option?.type === 'boolean')
     return [
-      { value: true, name: '开启' },
-      { value: false, name: '关闭' },
+      { value: true, name: t('session.enabled') },
+      { value: false, name: t('session.disabled') },
     ]
   if (option?.type !== 'select') return []
   return option.options.flatMap((item) =>
@@ -83,6 +101,7 @@ export function modelCatalog(
   chat: string,
   name: string,
   config?: Partial<Config> | null,
+  t: TranslateModel = defaultLabel,
 ) {
   const { model, effort } = modelControls(config?.configOptions)
   // /model can keep a popup open over a background config update.
@@ -113,14 +132,16 @@ export function modelCatalog(
     addGroup(name, [
       {
         value: modelId,
-        name: model?.currentValue || (config ? '默认模型' : '未连接'),
+        name:
+          model?.currentValue ||
+          t(config ? 'session.defaultModel' : 'session.disconnected'),
       },
     ])
     group = groups.at(-1)!
   }
   const active = group.models.find((m) => m.id === modelId)!
   const current: Selection = { provider: group.id, model: modelId }
-  const levels = choices(effort)
+  const levels = choices(effort, t)
   if (levels.length) {
     current.reasoningEffort = String(effort!.currentValue)
     active.reasoning = {
@@ -143,18 +164,19 @@ export function selectionChange(
   catalog: ReturnType<typeof modelCatalog>,
   config: Partial<Config>,
   selection: Selection,
+  t: TranslateModel = defaultLabel,
 ) {
   const { model, effort } = modelControls(config?.configOptions)
   const group = catalog.groups.find((g) => g.id === selection.provider)
   if (!group?.models.some((m) => m.id === selection.model))
-    throw Error('当前 Agent 已变化，请重新选择模型')
+    throw Error(t('session.agentChanged'))
   if (selection.model !== catalog.current.model) {
-    if (!model) throw Error('Agent 使用默认模型')
+    if (!model) throw Error(t('session.fixedModel'))
     return { configId: model.id, value: selection.model }
   }
   const level = selection.reasoningEffort
   if (level == null || level === catalog.current.reasoningEffort) return null
-  const match = choices(effort).find((o) => String(o.value) === level)
-  if (!match || !effort) throw Error('当前模型不支持此推理强度')
+  const match = choices(effort, t).find((o) => String(o.value) === level)
+  if (!match || !effort) throw Error(t('session.unsupportedEffort'))
   return { configId: effort.id, value: match.value }
 }

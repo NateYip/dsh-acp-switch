@@ -33,7 +33,7 @@ async function read(path: string, max: number) {
   const f = await open(path, 'r')
   try {
     const stat = await f.stat()
-    check(stat.isFile() && stat.size <= max, '文件过大或不是普通文件')
+    check(stat.isFile() && stat.size <= max, 'error.fileSize')
     const buf = Buffer.alloc(stat.size)
     let n = 0
     while (n < buf.length) {
@@ -51,7 +51,7 @@ export async function prepare(
   { text, refs = [] }: Input,
   caps: PromptCapabilities | null = {},
 ) {
-  check(typeof text === 'string' && Array.isArray(refs), '输入格式错误')
+  check(typeof text === 'string' && Array.isArray(refs), 'error.input')
   const parts: Part[] = [],
     prompt: ContentBlock[] = []
   let offset = 0,
@@ -68,7 +68,7 @@ export async function prepare(
     .filter((r) => r.index >= 0)
     .sort((a, b) => a.index - b.index)
   for (const r of ordered) {
-    check(r.token && r.index >= offset, '附件标记重复')
+    check(r.token && r.index >= offset, 'error.duplicate')
     plain(text.slice(offset, r.index))
     offset = r.index + r.token.length
     const { kind, name, start, end } = r
@@ -77,23 +77,25 @@ export async function prepare(
       ? pathToFileURL(path).href
       : 'attachment:///' + encodeURIComponent(name)
     if (kind === 'link') {
-      check(path, '需要文件路径')
+      check(path, 'error.path')
       const link: ContentBlock = { type: 'resource_link', uri, name }
       parts.push(link)
       prompt.push(link)
       continue
     }
-    check(Object.hasOwn(limits, kind), '不支持的附件')
+    check(Object.hasOwn(limits, kind), 'error.attachment')
     const media = kind === 'image' || kind === 'audio'
-    if (media) check(caps?.[kind], 'Agent 不支持 ' + kind)
-    check(path || typeof r.data === 'string', '请重新选择附件 ' + name)
+    if (media) check(caps?.[kind], 'error.media', { name: String(kind) })
+    check(path || typeof r.data === 'string', 'error.reselectAttachment', {
+      name: String(name),
+    })
     const bytes = path
       ? await read(path, limits[kind])
       : Buffer.from(r.data!, 'base64')
     total += bytes.length
     check(
       bytes.length <= limits[kind] && total <= 40 * 1024 ** 2,
-      '附件超过大小限制',
+      'error.attachmentSize',
     )
     // Only inspect bytes after the user submits. The picker never reads the file.
     const detected =
@@ -106,7 +108,7 @@ export async function prepare(
       detected?.mime ||
       r.mime ||
       (kind === 'text' ? 'text/plain' : 'application/octet-stream')
-    if (media) check(mimeType.startsWith(kind + '/'), '媒体类型无效')
+    if (media) check(mimeType.startsWith(kind + '/'), 'error.mediaType')
     let block: ContentBlock
     if (kind === 'text') {
       let value = new TextDecoder('utf8', { fatal: true }).decode(bytes)
@@ -115,7 +117,7 @@ export async function prepare(
           Number.isInteger(start) &&
             start >= 1 &&
             (!end || (Number.isInteger(end) && end >= start)),
-          '行范围无效',
+          'error.lines',
         )
         value = value
           .split(/\r?\n/)
@@ -132,7 +134,7 @@ export async function prepare(
       }
     parts.push({ ...block, name, start, end, uri })
     if (!media && !caps?.embeddedContext) {
-      check(path, 'Agent 仅支持文件链接，请通过 @ 选择本地文件')
+      check(path, 'error.linksOnly')
       prompt.push({
         type: 'resource_link',
         uri: start ? uri + '#L' + start + (end ? '-L' + end : '') : uri,
@@ -141,7 +143,7 @@ export async function prepare(
     } else prompt.push(block)
   }
   plain(text.slice(offset))
-  check(prompt.length && text.trim(), '请输入消息')
+  check(prompt.length && text.trim(), 'error.empty')
   return {
     prompt,
     event: { sessionUpdate: 'user' as const, text, prompt_parts: parts },

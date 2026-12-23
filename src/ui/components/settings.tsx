@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { display, language, t } from '../locales/index.js'
 import {
   Button,
   Input,
@@ -6,7 +7,6 @@ import {
   Switch,
   Menu,
   Tag,
-  writeClipboard,
   IconPlusOutlineRegular as Plus,
   IconChevronDownOutlineRegular as Down,
   IconChevronLeftOutlineRegular as Back,
@@ -14,7 +14,9 @@ import {
 import { formatCommand } from '../../shared/command.js'
 import { choices, modelControls } from '../../shared/model-options.js'
 import { Activity } from './messages.js'
+import { LoginAction } from './login-terminal.js'
 import { AgentIcon } from './icon.js'
+import { followsFiles } from '../hooks/use-session.js'
 
 import type { Props } from '../types.js'
 import type { StoredEvent, Chat, Config } from '../../shared/events.js'
@@ -88,9 +90,9 @@ function Options({
     <>
       {m && (
         <div className="acp-line">
-          <span className="acp-grow">模式</span>
+          <span className="acp-grow">{t('settings.mode')}</span>
           <Choice
-            label="模式"
+            label={t('settings.mode')}
             disabled={disabled}
             value={m.currentModeId}
             items={m.availableModes.map((x) => ({ id: x.id, label: x.name }))}
@@ -127,7 +129,7 @@ function Options({
                 value={o.currentValue}
                 disabled={disabled}
                 onChange={set}
-                items={choices(o).map((x) => ({
+                items={choices(o, t).map((x) => ({
                   id: String(x.value),
                   label: x.name,
                 }))}
@@ -141,11 +143,11 @@ function Options({
 }
 
 function Auth({ a, bus, s }: Props & { a: Agent }) {
-  const methods = s.info?.authMethods?.filter((m) => !('type' in m)) || []
+  const methods = s.info?.authMethods ?? []
   const status: Record<string, string> = {
-    authenticated: '已登录',
-    unauthenticated: '需要登录',
-    not_required: '无需登录',
+    authenticated: t('settings.signedIn'),
+    unauthenticated: t('settings.signInRequired'),
+    not_required: t('settings.noSignIn'),
   }
   return (
     <details
@@ -154,48 +156,56 @@ function Auth({ a, bus, s }: Props & { a: Agent }) {
         (!!s.error && !!methods.length) || s.auth?.state === 'unauthenticated'
       }
     >
-      <summary>登录与钥匙串</summary>
+      <summary>{t('settings.auth')}</summary>
       {s.auth && (
         <small>
-          {status[s.auth.state] || '登录状态未知'}{' '}
+          {status[s.auth.state] || t('settings.unknownAuth')}{' '}
           {s.auth.accounts
             ?.filter((a) => a.active)
             .map((a) => a.label)
             .join(' · ')}
         </small>
       )}
-      {methods.map((m) => (
-        <div key={m.id} className="acp-line">
-          <div className="acp-grow">
-            {m.name}
-            <small>{m.description}</small>
+      {methods.map((m) =>
+        'type' in m ? (
+          <LoginAction key={m.id} s={s} a={a} bus={bus} method={m} />
+        ) : (
+          <div key={m.id} className="acp-line">
+            <div className="acp-grow">
+              {m.name}
+              <small>{m.description}</small>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={s.pending}
+              onClick={() =>
+                bus.run('login', { methodId: m.id }, () =>
+                  bus.update({ message: () => t('settings.loginSuccess') }),
+                )
+              }
+            >
+              {t('settings.login')}
+            </Button>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={s.pending}
-            onClick={() =>
-              bus.run('login', { methodId: m.id }, () =>
-                bus.update({ message: '已完成登录，请选择使用此 Agent' }),
-              )
-            }
-          >
-            登录
-          </Button>
-        </div>
-      ))}
+        ),
+      )}
       {s.info?.agentCapabilities?.auth?.logout && (
         <Button
           size="sm"
           disabled={s.pending || s.busy}
           onClick={() =>
-            bus.run('logout', {}, () => bus.update({ message: '已退出登录' }))
+            bus.run('logout', {}, () =>
+              bus.update({ message: () => t('settings.logoutSuccess') }),
+            )
           }
         >
-          退出登录
+          {t('settings.logout')}
         </Button>
       )}
-      <small>凭据只存入系统钥匙串。保存后重新连接生效。</small>
+      <small>
+        {t('settings.credentials')} {t('agents.disconnect')}
+      </small>
       {a.secrets.map((n) => (
         <div key={n} className="acp-line">
           <span className="acp-grow">{n}</span>
@@ -203,11 +213,11 @@ function Auth({ a, bus, s }: Props & { a: Agent }) {
             size="sm"
             disabled={s.pending}
             onClick={() =>
-              confirm('删除钥匙串变量 ' + n + '？') &&
+              confirm(t('settings.removeSecret', { name: n })) &&
               bus.run('secret', { name: n })
             }
           >
-            移除
+            {t('settings.remove')}
           </Button>
         </div>
       ))}
@@ -230,18 +240,18 @@ function Auth({ a, bus, s }: Props & { a: Agent }) {
         <Input
           required
           name="variable"
-          placeholder="变量名，例如 API_KEY"
+          placeholder={t('settings.variable')}
           autoComplete="off"
         />
         <Input
           required
           name="credential"
-          placeholder="变量值"
+          placeholder={t('settings.value')}
           type="password"
           autoComplete="new-password"
         />
         <Button variant="outline" type="submit" disabled={s.pending || s.busy}>
-          保存到钥匙串并断开
+          {t('settings.saveKeychain')}
         </Button>
       </form>
     </details>
@@ -272,6 +282,17 @@ function History({
     } | null>(null)
   const caps = s.info?.agentCapabilities,
     sc = caps?.sessionCapabilities
+  const [editing, edit] = useState<{ sid: string; title: string } | null>(null)
+  const rename = (sid: string, title?: string | null, blocked = false) =>
+    sc?.title && (
+      <Button
+        size="sm"
+        disabled={blocked || s.pending}
+        onClick={() => edit({ sid, title: title ?? '' })}
+      >
+        {t('settings.rename')}
+      </Button>
+    )
   const page = (cursor?: string | null) =>
     bus.run('list', { cursor }, (r) =>
       list({
@@ -291,7 +312,7 @@ function History({
       }),
     )
   const del = (params: Params<'delete'>) =>
-    confirm('删除远端会话和本地 ACP 记录？DSH 原生记录保留。') &&
+    confirm(t('settings.deleteConfirm')) &&
     bus.run('delete', params, () => list(null))
   if (record)
     return (
@@ -299,22 +320,20 @@ function History({
         <div className="acp-line">
           <Button size="sm" onClick={() => view(null)}>
             <Back size={13} />
-            会话
+            {t('settings.backToSessions')}
           </Button>
           <strong className="acp-cut">
-            {record.chat.title || record.chat.sid}
+            {record.chat.title || t('error.newChat')}
           </strong>
         </div>
         <Activity events={record.events} bus={bus} history />
-        {!record.events.length && (
-          <small>暂无记录。仅恢复远端上下文时不会回放历史。</small>
-        )}
+        {!record.events.length && <small>{t('settings.emptyHistory')}</small>}
         {record.next && (
           <Button
             disabled={s.pending}
             onClick={() => read(record.chat, record.next!)}
           >
-            加载更多
+            {t('settings.more')}
           </Button>
         )}
       </section>
@@ -322,14 +341,14 @@ function History({
   return (
     <section className="acp-group">
       <div className="acp-line">
-        <strong className="acp-grow">ACP 会话</strong>
+        <strong className="acp-grow">{t('settings.sessions')}</strong>
         {sc?.list && (
           <Button
             size="sm"
             disabled={s.pending}
             onClick={() => (remote ? list(null) : page())}
           >
-            {remote ? '返回本地' : '远端历史'}
+            {remote ? t('settings.localHistory') : t('settings.remoteHistory')}
           </Button>
         )}
         <Button
@@ -338,12 +357,59 @@ function History({
           disabled={disabled}
           onClick={() => bind({ fresh: true })}
         >
-          新建会话
+          {t('settings.newSession')}
         </Button>
       </div>
+      {editing && sc?.title && (
+        <form
+          className="acp-line"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void bus.run('rename', editing, (title) => {
+              list(
+                (prev) =>
+                  prev && {
+                    ...prev,
+                    sessions: prev.sessions.map((x) =>
+                      x.sessionId === editing.sid ? { ...x, title } : x,
+                    ),
+                  },
+              )
+              edit(null)
+            })
+          }}
+        >
+          <Input
+            className="acp-grow"
+            autoFocus
+            required
+            maxLength={8192}
+            aria-label={t('settings.sessionTitle')}
+            value={editing.title}
+            onChange={(event) =>
+              edit({ ...editing, title: event.currentTarget.value })
+            }
+          />
+          <Button
+            type="submit"
+            size="sm"
+            disabled={s.pending || !editing.title.trim()}
+          >
+            {t('settings.save')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={s.pending}
+            onClick={() => edit(null)}
+          >
+            {t('settings.cancel')}
+          </Button>
+        </form>
+      )}
       {remote ? (
         <>
-          {!remote.sessions.length && <small>没有远端会话</small>}
+          {!remote.sessions.length && <small>{t('settings.noRemote')}</small>}
           {remote.sessions.map((x) => {
             const blocked = disabled || x.cwd !== s.cwd
             return (
@@ -351,18 +417,20 @@ function History({
                 <span className="acp-grow" title={x.sessionId}>
                   {x.title || x.sessionId}
                   <small>
-                    {x.updatedAt && new Date(x.updatedAt).toLocaleString()}{' '}
+                    {x.updatedAt &&
+                      new Date(x.updatedAt).toLocaleString(language())}{' '}
                     {x.cwd !== s.cwd ? x.cwd : ''}{' '}
                     {x.additionalDirectories?.join(' · ')}
                   </small>
                 </span>
+                {rename(x.sessionId, x.title, x.cwd !== s.cwd)}
                 {caps?.loadSession && (
                   <Button
                     size="sm"
                     disabled={blocked}
                     onClick={() => bind({ mode: 'load', sid: x.sessionId })}
                   >
-                    加载
+                    {t('settings.load')}
                   </Button>
                 )}
                 {sc?.resume && (
@@ -371,7 +439,7 @@ function History({
                     disabled={blocked}
                     onClick={() => bind({ mode: 'resume', sid: x.sessionId })}
                   >
-                    恢复
+                    {t('settings.resume')}
                   </Button>
                 )}
                 {sc?.delete && (
@@ -380,7 +448,7 @@ function History({
                     disabled={blocked}
                     onClick={() => del({ sid: x.sessionId })}
                   >
-                    删除
+                    {t('settings.delete')}
                   </Button>
                 )}
               </div>
@@ -388,34 +456,37 @@ function History({
           })}
           {remote.next != null && (
             <Button disabled={s.pending} onClick={() => page(remote.next)}>
-              加载更多
+              {t('settings.more')}
             </Button>
           )}
         </>
       ) : (
         <>
-          {!s.chats?.length && <small>此工作区还没有 {a.name} 的会话。</small>}
+          {!s.chats?.length && (
+            <small>{t('settings.emptyWorkspace', { name: a.name })}</small>
+          )}
           {s.chats?.map((c) => (
             <div key={c.id} className="acp-line">
               <button
                 className="acp-history acp-grow"
-                title={'查看记录 · ' + c.sid}
+                title={t('settings.viewHistory', { id: c.sid })}
                 onClick={() => read(c)}
               >
-                <span className="acp-cut">{c.title || c.sid}</span>
+                <span className="acp-cut">{c.title || t('error.newChat')}</span>
                 <small>
                   {new Date(
                     JSON.parse(c.meta).updatedAt || c.updated,
-                  ).toLocaleString()}
+                  ).toLocaleString(language())}
                 </small>
               </button>
+              {rename(c.sid, c.title)}
               {c.id === current?.id && s.active ? (
                 <Button
                   size="sm"
                   disabled={disabled}
                   onClick={() => bus.run('close', { id: c.id })}
                 >
-                  关闭
+                  {t('settings.close')}
                 </Button>
               ) : (
                 <Button
@@ -423,18 +494,18 @@ function History({
                   disabled={disabled}
                   onClick={() => bind({ chat: c.id })}
                 >
-                  恢复
+                  {t('settings.resume')}
                 </Button>
               )}
               <Button
                 size="sm"
                 disabled={disabled}
                 onClick={() =>
-                  confirm('移除本地 ACP 记录？远端和 DSH 原生记录保留。') &&
+                  confirm(t('settings.forgetConfirm')) &&
                   bus.run('forget', { id: c.id })
                 }
               >
-                移除
+                {t('settings.remove')}
               </Button>
               {sc?.delete && (
                 <Button
@@ -442,7 +513,7 @@ function History({
                   disabled={disabled}
                   onClick={() => del({ id: c.id })}
                 >
-                  删除
+                  {t('settings.delete')}
                 </Button>
               )}
             </div>
@@ -461,7 +532,13 @@ export function Manage({ s, bus }: Props) {
   if (!a?.command)
     return (
       <div className="acp-empty">
-        <StateDot state="ongoing" /> 正在读取配置…
+        {s.offline ? (
+          <Button onClick={bus.refresh}>{t('settings.retry')}</Button>
+        ) : (
+          <>
+            <StateDot state="ongoing" /> {t('settings.reading')}
+          </>
+        )}
       </div>
     )
   const current = s.selected?.agent === a.id ? s.selected : null
@@ -474,7 +551,7 @@ export function Manage({ s, bus }: Props) {
       <div className="acp-line">
         <Choice
           disabled={s.pending}
-          label="选择 Agent"
+          label={t('settings.chooseAgent')}
           value={a.id}
           items={s.agents.map((x) => ({
             id: x.id,
@@ -483,7 +560,7 @@ export function Manage({ s, bus }: Props) {
           }))}
           onChange={(id) => bus.show('manage', id)}
         />
-        {current && <Tag tone="success">当前会话</Tag>}
+        {current && <Tag tone="success">{t('settings.current')}</Tag>}
         <div className="acp-grow" />
         <Button
           size="sm"
@@ -491,7 +568,7 @@ export function Manage({ s, bus }: Props) {
           onClick={() => bus.show('browse')}
         >
           <Plus size={14} />
-          添加 Agent
+          {t('settings.addAgent')}
         </Button>
       </div>
       <div className="acp-tint">
@@ -499,42 +576,44 @@ export function Manage({ s, bus }: Props) {
           <StateDot state={s.pending ? 'ongoing' : s.info ? 'done' : 'idle'} />
           <strong className="acp-grow">
             {s.pending
-              ? '处理中…'
+              ? t('settings.working')
               : s.info
-                ? '已连接 · ' +
-                  (s.info.agentInfo?.name || a.name) +
-                  ' · ACP v' +
-                  s.info.protocolVersion
-                : '未连接'}
+                ? t('settings.connected', {
+                    name: s.info.agentInfo?.name || a.name,
+                    version: s.info.protocolVersion,
+                  })
+                : t('settings.disconnected')}
           </strong>
           <Button
             size="sm"
             disabled={disabled}
             onClick={() => bus.show('edit', a.id)}
           >
-            编辑
+            {t('settings.edit')}
           </Button>
         </div>
         <code>{formatCommand(a)}</code>
         <small>{s.cwd}</small>
       </div>
-      {(s.message || s.notice) && (
-        <small role="status">{s.message || s.notice}</small>
+      {(s.message || s.noticeKey || s.notice) && (
+        <small role="status">
+          {display(s.message) || (s.noticeKey ? t(s.noticeKey) : s.notice)}
+        </small>
       )}
       <div className="acp-actions">
         <Button
           disabled={disabled}
           onClick={() => bus.run(s.info ? 'disconnect' : 'connect', {})}
         >
-          {s.info ? '断开连接' : '测试连接'}
+          {s.info ? t('settings.disconnect') : t('settings.testConnection')}
         </Button>
         {current && (
           <Button disabled={disabled} onClick={() => bind({ agent: '' })}>
-            切回原生
+            {t('settings.switchNative')}
           </Button>
         )}
         <Button variant="primary" disabled={disabled} onClick={() => bind({})}>
-          {current ? '继续当前会话' : '使用此 Agent'}
+          {current ? t('settings.continue') : t('settings.use')}
         </Button>
       </div>
       {current && s.active && s.config && (
@@ -553,10 +632,10 @@ export function Manage({ s, bus }: Props) {
       )}
       {current && (
         <div className="acp-line">
-          <span className="acp-grow">跟随工具打开工作区文件</span>
+          <span className="acp-grow">{t('settings.openFiles')}</span>
           <Switch
-            label="跟随工具"
-            checked={!!s.follow}
+            label={t('settings.follow')}
+            checked={followsFiles(s)}
             onChange={(follow) => bus.update({ follow })}
           />
         </div>
@@ -571,56 +650,26 @@ export function Manage({ s, bus }: Props) {
         disabled={disabled}
       />
       <details className="acp-group">
-        <summary>连接详情</summary>
+        <summary>{t('settings.connection')}</summary>
         {caps && <pre>{JSON.stringify(caps, null, 2)}</pre>}
-        <div className="acp-line">
-          <small className="acp-grow">本地网关 · {s.gateway}</small>
-          {s.gatewayMode === 'local' && (
-            <Button
-              size="sm"
-              disabled={s.pending}
-              onClick={() =>
-                bus.run('gateway', { action: 'copy' }, async (token) =>
-                  bus.update({
-                    message:
-                      token && (await writeClipboard(token))
-                        ? '已复制网关令牌'
-                        : '复制失败',
-                  }),
-                )
-              }
-            >
-              复制令牌
-            </Button>
-          )}
-          {s.gatewayMode !== 'environment' && (
-            <Switch
-              label="本次启用本地网关"
-              checked={s.gatewayMode === 'local'}
-              disabled={s.pending}
-              onChange={(on) =>
-                bus.run('gateway', { action: on ? 'start' : 'stop' })
-              }
-            />
-          )}
-        </div>
-        <small>
-          {s.gatewayMode === 'environment'
-            ? '由启动环境变量管理'
-            : '仅本次运行有效。持有令牌的本机程序可向已绑定的工作区发送任务。'}
-        </small>
-        <Button
-          size="sm"
-          className="acp-error"
-          disabled={disabled}
-          onClick={() =>
-            confirm('移除 Agent 配置与钥匙串变量？') &&
-            bus.run('removeAgent', {}, bus.close)
-          }
-        >
-          移除 Agent
-        </Button>
       </details>
+      <div className="acp-footer">
+        {bus.openSettings ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={s.pending}
+            onClick={() => {
+              bus.close()
+              bus.openSettings?.()
+            }}
+          >
+            {t('settings.openGlobal')}
+          </Button>
+        ) : (
+          <small>{t('settings.globalPath')}</small>
+        )}
+      </div>
     </div>
   )
 }

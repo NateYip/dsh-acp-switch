@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { check } from '../shared/check.js'
+import { problem, check, AcpError, formatMessage } from '../shared/check.js'
 import type { Payload } from '../shared/contracts.js'
 import { Suggestions } from '../infrastructure/discovery.js'
 import type { Service } from '../core/service.js'
@@ -19,6 +19,11 @@ export class NativeBridge extends SessionBinding {
   readonly suggestions: Suggestions
   private steps = new Map<string, Step>()
   private streaming = new Map<string, number>()
+  // The native stream has no client translator. Use its composer's last locale.
+  private english = new Set<string>()
+  locale(session: string) {
+    return this.english.has(session) ? 'en' : 'zh'
+  }
   constructor(ctx: Host, service: Service) {
     super(ctx, service)
     this.suggestions = new Suggestions(service.db)
@@ -37,13 +42,18 @@ export class NativeBridge extends SessionBinding {
       async ({ agent, turn, messages, modelSelection, signal }, next) => {
         const row = this.current(agent.id)
         if (!row && modelSelection.provider !== provider) return next()
+        const locale = this.locale(agent.id)
         check(
           row && modelSelection.provider === provider,
-          'ACP 会话绑定已改变，请重新选择 Agent',
+          'error.bindingChanged',
+          {},
+          locale,
         )
         check(
-          localRoot(ctx, agent) === row.cwd,
-          '工作目录已变化，请重新选择 Agent',
+          localRoot(ctx, agent, locale) === row.cwd,
+          'error.cwdChanged',
+          {},
+          locale,
         )
         const decision = await next()
         if (decision.kind === 'enter') {
@@ -66,7 +76,7 @@ export class NativeBridge extends SessionBinding {
           this.steps.delete(agent.id)
           for (const req of this.external.values())
             if (req.session === agent.id && req.accepted)
-              req.reject(new Error('DSH 未完成网关请求'))
+              req.reject(problem('error.gatewayIncomplete'))
         }
       },
       { global: true },
@@ -75,6 +85,7 @@ export class NativeBridge extends SessionBinding {
       'agent/disposed',
       ({ agent }) => {
         this.steps.delete(agent.id)
+        this.english.delete(agent.id)
         this.references.clear(agent.id)
         this.suggestions.pending.delete(agent.id)
       },
@@ -92,14 +103,14 @@ export class NativeBridge extends SessionBinding {
     }: Payload<'command'>,
     signal: AbortSignal,
   ) {
-    check(!this.switching.has(session), '请等待当前切换完成')
+    check(!this.switching.has(session), 'error.waitSwitch')
     this.switching.add(session)
     try {
       const live = await this.resolve(session)
       const row = this.current(session)
       check(
         row && row.id === id && localRoot(this.ctx, live) === row.cwd,
-        '当前 ACP 会话已变化，请重新选择指令',
+        'error.sessionCommand',
       )
       const state = this.service
         .link(row.agent, row.cwd, false)
@@ -108,7 +119,7 @@ export class NativeBridge extends SessionBinding {
         state &&
           state.commandRevision === commandRevision &&
           state.availableCommands.some((c) => c.name === name),
-        'Agent 指令已变化，请重新选择',
+        'error.commandChanged',
       )
       // Let DSH admit the real slash text as a user message. This preserves
       // the native queue, history and stop action without executing a local
@@ -153,19 +164,35 @@ export class NativeBridge extends SessionBinding {
 
     if (method === 'history') return this.service.db.history(p.id, p.after)
     if (method === 'bind') return this.bind(p)
+    if (method === 'childEvents') {
+      const row = this.current(p.session)
+      check(
+        row?.id === p.id &&
+          this.service.link(row.agent, row.cwd, false)?.children.get(p.childId)
+            ?.root === row.sid,
+        'error.childChanged',
+      )
+      const page = this.db.history(row.id, p.after)
+      return {
+        events: page.filter(
+          (e) =>
+            e.childId === p.childId ||
+            (e.sessionUpdate === 'subagent_update' &&
+              e.sessionId === p.childId),
+        ),
+        after: page.at(-1)?.seq ?? p.after ?? 0,
+        more: page.length === 500,
+      }
+    }
+    if (method === 'cancelChild' || method === 'dismissNotice')
+      check(this.current(p.session)?.id === p.id, 'error.sessionChanged')
     if (method === 'command') return this.command(p, signal)
     if (method === 'config') {
       const selected = this.current(p.session)
-      check(
-        selected && selected.id === p.id && p.revision,
-        '当前 ACP 会话已变化，请重新选择',
-      )
+      check(selected && selected.id === p.id && p.revision, 'error.reselect')
       const live = this.ctx.agents.get(p.session)
       if (live)
-        check(
-          localRoot(this.ctx, live) === selected.cwd,
-          '工作目录已变化，请重新选择 Agent',
-        )
+        check(localRoot(this.ctx, live) === selected.cwd, 'error.cwdChanged')
       check(
         !this.switching.has(p.session) &&
           ![...this.external.values()].some((r) => r.session === p.session) &&
@@ -173,7 +200,7 @@ export class NativeBridge extends SessionBinding {
             (live.status === 'idle' &&
               !live.inbox.nextTurn.length &&
               !live.inbox.nextStep.length)),
-        '请在当前任务结束后切换',
+        'error.switchLater',
       )
       this.switching.add(p.session)
       try {
@@ -185,6 +212,8 @@ export class NativeBridge extends SessionBinding {
     if (method === 'turn')
       return this.service.db.details(p.session, p.turn, p.after)
     if (method === 'menu') {
+      if (p.locale === 'en') this.english.add(p.session)
+      else if (p.locale === 'zh') this.english.delete(p.session)
       const selected = this.current(p.session)
       const live = this.ctx.agents.get(p.session)
       const cwd = live
@@ -195,21 +224,21 @@ export class NativeBridge extends SessionBinding {
       const link = this.service.link(agent, cwd, false)
       // Inspecting a different agent in the settings modal must not change
       // which models the composer shows.
-      const state =
+      const selectedLink =
         selected && cwd === selected.cwd
-          ? this.service
-              .link(selected.agent, selected.cwd, false)
-              ?.sessions.get(selected.sid)
+          ? this.service.link(selected.agent, selected.cwd, false)
           : null
+      const state = selected && selectedLink?.sessions.get(selected.sid)
       const commandRevision = state?.commandRevision ?? null
       const local = p.manage
         ? this.service.db.list(cwd).filter((c) => c.agent === agent)
         : []
-      const turns = this.db.turns(p.session)
+      const turnVersions = this.db.turnVersions(p.session)
       return {
         proposal: this.suggestions.get(p.session),
         activeTurn: this.streaming.get(p.session) ?? null,
-        turns,
+        turns: Object.keys(turnVersions).map(Number),
+        turnVersions,
         selected: selected ?? null,
         cwd,
         agents: this.service.db.agents.map((a) =>
@@ -217,9 +246,18 @@ export class NativeBridge extends SessionBinding {
         ),
         info: link?.info,
         auth: p.manage ? link?.auth : null,
+        terminalLoginKey: p.manage ? link?.terminalLoginKey : undefined,
         notice: link?.notice,
+        noticeKey: link?.noticeKey,
+        notices: state?.notices ?? [],
+        children:
+          selected && state ? selectedLink?.children.list(selected.sid) : [],
         chats: p.manage ? local : undefined,
         gateway: this.service.gateway,
+        gatewayKey: this.service.gatewayStatus.key,
+        gatewayName: this.service.gatewayStatus.key
+          ? this.service.gatewayStatus.name
+          : undefined,
         gatewayMode: this.service.gatewayMode,
         active: !!state && selected?.agent === agent,
         commandRevision,
@@ -243,7 +281,8 @@ export class NativeBridge extends SessionBinding {
           l.questions
             .items()
             .filter((q) => {
-              const sid = q.params.sessionId
+              const sid =
+                q.params.sessionId && l.children.root(q.params.sessionId)
               if (
                 l.cwd === selected?.cwd &&
                 l.agent.id === selected?.agent &&
@@ -260,7 +299,7 @@ export class NativeBridge extends SessionBinding {
                 return true
               return p.manage && l === link && !sid
             })
-            .map((q) => ({ ...q, agent: l.agent.name, cwd: l.cwd })),
+            .map((q) => l.question(q)),
         ),
       }
     }
@@ -272,7 +311,7 @@ export class NativeBridge extends SessionBinding {
         'sid' in p ? p.sid : undefined,
       )
       if (linked) {
-        check(linked === p.session, '请先解除其他会话的绑定')
+        check(linked === p.session, 'error.unbind')
         await this.bind({ session: linked })
       }
     }
@@ -286,13 +325,19 @@ export class NativeBridge extends SessionBinding {
         step &&
         step.input.length &&
         step.row.id === this.current(session)?.id,
-      'ACP 仅接收已绑定会话的本轮用户消息',
+      'error.boundOnly',
+      {},
+      this.locale(session),
     )
     this.steps.delete(session)
 
     this.streaming.set(session, step.turn)
     try {
       yield* streamStep(this, session, step)
+    } catch (e) {
+      if (e instanceof AcpError)
+        e.message = formatMessage(e.key, e.params, this.locale(session))
+      throw e
     } finally {
       this.streaming.delete(session)
     }

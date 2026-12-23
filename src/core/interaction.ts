@@ -102,13 +102,13 @@ export class Interactions {
     { action, content, optionId }: Omit<Payload<'answer'>, 'request'>,
   ) {
     const p = this.pending.get(id)
-    check(p, '请求已结束')
+    check(p, 'error.expired')
     const { item } = p
     if (item.kind === 'permission') {
       if (optionId != null)
         check(
           item.params.options.some((o) => o.optionId === optionId),
-          '授权选项无效',
+          'error.permission',
         )
       p.finish({
         outcome:
@@ -119,10 +119,10 @@ export class Interactions {
     } else {
       check(
         action === 'accept' || action === 'decline' || action === 'cancel',
-        '选择无效',
+        'error.choice',
       )
       if (action === 'accept' && p.validate) {
-        check(p.validate(content), '请检查必填项及格式')
+        check(p.validate(content), 'error.required')
         p.finish({ action, content })
       } else {
         if (

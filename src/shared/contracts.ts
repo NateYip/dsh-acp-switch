@@ -1,6 +1,7 @@
 import type * as acp from '@agentclientprotocol/sdk'
 import { z } from 'zod'
 import { check } from './check.js'
+import { preferenceSchema, type Preferences } from './preferences.js'
 import { config, draft, input } from './schemas.js'
 import type { Agent } from './schemas.js'
 import type {
@@ -32,7 +33,13 @@ const value = z.union([
   z.array(z.string()),
 ])
 const schemas = {
+  settings: z.strictObject({}),
+  savePreferences: z.strictObject({
+    next: preferenceSchema,
+    previous: preferenceSchema,
+  }),
   menu: session.extend({
+    locale: z.enum(['zh', 'en']).optional(),
     manage: z.boolean().optional(),
     commandRevision: id.nullish(),
   }),
@@ -53,6 +60,12 @@ const schemas = {
       .optional(),
   }),
   dismiss: session.extend({ proposal: id }),
+  dismissNotice: session.extend({ id, noticeId: id }),
+  cancelChild: session.extend({ id, childId: id, cancelKey: id }),
+  childEvents: session.extend({ id, childId: id, after }),
+  rename: remote
+    .extend({ title: z.string().trim().min(1).max(8192) })
+    .refine((p) => !!p.id !== !!p.sid),
   complete: session.extend({ prefix: z.string() }),
   reference: session.extend({
     path: id,
@@ -102,6 +115,15 @@ const schemas = {
   disconnect: scope,
   connect: scope,
   login: scope.extend({ methodId: id }),
+  terminalLogin: session.extend({ agent: id, cwd: id, methodId: id, key: id }),
+  loginIO: session.extend({
+    agent: id,
+    cwd: id,
+    loginId: id,
+    input: z.string().max(65536).optional(),
+    cols: z.number().int().min(20).max(180).optional(),
+    cancel: z.boolean().optional(),
+  }),
   logout: scope,
   new: scope,
   list: scope.extend({ cursor: z.string().nullish() }),
@@ -112,10 +134,22 @@ export type Method = keyof typeof schemas
 export type Params<K extends Method> = z.input<(typeof schemas)[K]>
 export type Payload<K extends Method> = z.output<(typeof schemas)[K]>
 export interface Results {
+  settings: Pick<
+    Menu,
+    'gateway' | 'gatewayKey' | 'gatewayName' | 'gatewayMode'
+  > & {
+    agents: Agent[]
+    preferences: Preferences
+  }
+  savePreferences: void
   menu: Menu
   bind: Chat | undefined
   command: void
   dismiss: void
+  dismissNotice: void
+  cancelChild: void
+  childEvents: { events: StoredEvent[]; after: number; more: boolean }
+  rename: string
   complete: FileItem[]
   reference: string
   follow: string | null
@@ -139,6 +173,11 @@ export interface Results {
   disconnect: void
   connect: acp.InitializeResponse
   login: void
+  terminalLogin: string
+  loginIO: {
+    output: string
+    status: 'running' | 'success' | 'failed' | 'cancelled'
+  }
   logout: void
   new: Chat
   list: acp.ListSessionsResponse
@@ -159,7 +198,7 @@ export type RpcResult<T> =
       }
     }
 export function parseCall(method: string, data: unknown): Call {
-  check(Object.hasOwn(schemas, method), '未知操作')
+  check(Object.hasOwn(schemas, method), 'error.unknownOperation')
   const key = method as Method
   return [key, schemas[key].parse(data)] as Call
 }

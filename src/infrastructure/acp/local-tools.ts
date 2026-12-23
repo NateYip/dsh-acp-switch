@@ -12,6 +12,7 @@ import type { Link } from './link.js'
 import type { LocalRequest } from '../../shared/events.js'
 import { check } from '../../shared/check.js'
 import { TerminalOutput } from './terminal-output.js'
+import { formatCommand } from '../../shared/command.js'
 
 interface Terminal {
   sid: string
@@ -20,15 +21,20 @@ interface Terminal {
   done: Promise<TerminalExitStatus>
   exit?: TerminalExitStatus
   timer?: NodeJS.Timeout
+  command: string
+  cwd: string
 }
 export class LocalTools {
   terminals = new Map<string, Terminal>()
   constructor(
-    private link: Pick<Link, 'cwd' | 'active' | 'questions' | 'update'>,
+    private link: Pick<
+      Link,
+      'cwd' | 'children' | 'accepts' | 'questions' | 'update'
+    >,
   ) {}
   private async approve(p: LocalRequest, signal: AbortSignal) {
     if (
-      !this.link.active.has(p.sessionId) ||
+      !this.link.accepts(p.sessionId) ||
       ('path' in p ? !isAbsolute(p.path) : p.cwd && !isAbsolute(p.cwd))
     )
       throw RequestError.invalidParams()
@@ -36,13 +42,13 @@ export class LocalTools {
     check(
       result.action === 'accept' &&
         !signal.aborted &&
-        this.link.active.has(p.sessionId),
-      '操作未获批准',
+        this.link.accepts(p.sessionId),
+      'error.notApproved',
     )
   }
   private terminal(p: { sessionId: string; terminalId: string }) {
     const t = this.terminals.get(p.terminalId)
-    if (!t || t.sid !== p.sessionId || !this.link.active.has(t.sid))
+    if (!t || t.sid !== p.sessionId || !this.link.accepts(t.sid))
       throw RequestError.invalidParams()
     return t
   }
@@ -51,7 +57,7 @@ export class LocalTools {
       .onRequest('fs/read_text_file', async ({ method, params: p, signal }) => {
         await this.approve({ ...p, method }, signal)
         const s = await stat(p.path)
-        check(s.isFile() && s.size <= 1024 ** 2, '文件过大或不是普通文件')
+        check(s.isFile() && s.size <= 1024 ** 2, 'error.fileSize')
         const lines = (await readFile(p.path, 'utf8')).split('\n'),
           start = (p.line ?? 1) - 1
         return {
@@ -68,8 +74,9 @@ export class LocalTools {
         },
       )
       .onRequest('terminal/create', async ({ method, params: p, signal }) => {
-        await this.approve({ ...p, method }, signal)
-        return this.start(p)
+        const cwd = p.cwd ?? this.link.children.cwd(p.sessionId, this.link.cwd)
+        await this.approve({ ...p, cwd, method }, signal)
+        return this.start({ ...p, cwd })
       })
       .onRequest('terminal/output', ({ params }) => {
         const t = this.terminal(params)
@@ -102,6 +109,8 @@ export class LocalTools {
     const { promise, resolve } = Promise.withResolvers<TerminalExitStatus>()
     const t: Terminal = {
       sid: p.sessionId,
+      command: formatCommand({ command: p.command, args: p.args ?? [] }),
+      cwd: p.cwd || this.link.cwd,
       output,
       done: promise,
       stop: () => {
@@ -115,10 +124,13 @@ export class LocalTools {
         this.link.update(t.sid, {
           sessionUpdate: 'terminal',
           terminalId: id,
+          command: t.command,
+          cwd: t.cwd,
           ...output.snapshot(),
           exitStatus: t.exit,
         })
     }
+    publish()
     for (const stream of ['stdout', 'stderr'] as const)
       child[stream].on('data', (chunk: Buffer) => {
         if (!this.terminals.has(id) || t.exit) return
@@ -143,6 +155,8 @@ export class LocalTools {
       this.link.update(t.sid, {
         sessionUpdate: 'terminal',
         terminalId: id,
+        command: t.command,
+        cwd: t.cwd,
         ...t.output.snapshot(),
         exitStatus: t.exit,
       })
