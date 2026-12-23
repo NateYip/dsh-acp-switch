@@ -103,6 +103,7 @@ export class LocalTools {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       ...Object.fromEntries((p.env ?? []).map((e) => [e.name, e.value])),
+      PWD: p.cwd || this.link.cwd,
     }
     const child = spawn(p.command, p.args ?? [], {
       cwd: p.cwd || this.link.cwd,

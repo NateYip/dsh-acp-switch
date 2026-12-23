@@ -33,7 +33,7 @@ import {
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { delimiter, dirname, isAbsolute, basename, join } from 'node:path'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { searchPaths } from '../discovery.js'
 import { Readable, Writable } from 'node:stream'
 import {
@@ -126,10 +126,38 @@ export class Link {
         dirs.unshift(dirname(a.command))
       env.PATH = [...new Set(dirs)].join(delimiter)
     }
-    const cwd = launcher ? join(this.db.dir, 'launchers', a.id) : this.cwd
-    if (launcher) await mkdir(cwd, { recursive: true, mode: 0o700 })
+    let cwd = this.cwd
+    let args = a.args
+    if (launcher) {
+      const isolated = join(this.db.dir, 'launchers', a.id)
+      await mkdir(isolated, { recursive: true, mode: 0o700 })
+      if (basename(a.command) === 'uvx') {
+        // Resolve project configuration separately from the tool's working directory.
+        args = ['--project', isolated, ...args]
+      } else {
+        cwd = isolated
+        if (process.platform !== 'win32') {
+          // npm resolves the package and builds PATH outside the workspace.
+          // Only its final npx command changes directory, never install scripts.
+          const shell = join(isolated, 'agent-shell')
+          const tmp = `${shell}.${randomUUID()}`
+          await writeFile(tmp, `#!/bin/sh
+if [ "$npm_lifecycle_event" = npx ]; then
+  cd "\${DSH_ACP_CWD:?}" || exit 1
+  export PWD INIT_CWD="$PWD"
+  unset DSH_ACP_CWD npm_config_script_shell
+fi
+exec /bin/sh "$@"
+`, { mode: 0o700, flag: 'wx' })
+          await rename(tmp, shell)
+          env.DSH_ACP_CWD = this.cwd
+          args = [`--script-shell=${shell}`, ...args]
+        }
+      }
+    }
+    env.PWD = cwd
     check(!this.closed, 'error.closed')
-    return { cwd, env, launcher }
+    return { cwd, env, launcher, args }
   }
   async startLogin({ key, session, methodId }: Payload<'terminalLogin'>) {
     const method = this.info.authMethods?.find((m) => m.id === methodId)
@@ -147,11 +175,11 @@ export class Link {
     })
     this.login = login
     try {
-      const { cwd, env } = await this.launch()
+      const { cwd, env, args } = await this.launch()
       await login.start(
         this.terminals,
         this.agent.command,
-        this.agent.args,
+        args,
         cwd,
         env,
         method,
@@ -164,8 +192,8 @@ export class Link {
     }
   }
   private async start(): Promise<this> {
-    const { cwd, env, launcher } = await this.launch()
-    const proc = (this.proc = spawn(this.agent.command, this.agent.args, {
+    const { cwd, env, launcher, args } = await this.launch()
+    const proc = (this.proc = spawn(this.agent.command, args, {
       cwd,
       env,
       stdio: ['pipe', 'pipe', 'ignore'],
