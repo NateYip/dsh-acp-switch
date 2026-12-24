@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "ACP Agent 切换",
-    "description": "从输入框左下角切换本机 ACP Agent。请只运行可信程序，首次使用可能下载第三方软件包。"
+    "description": "在 DSH 原生对话中切换本机 ACP Agent，支持流式回复和空闲进程回收。请只运行可信程序，首次使用可能下载第三方软件包。"
   }
 }

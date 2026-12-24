@@ -1,2 +1,2 @@
-# Owner approval is required on protected branches.
+# Route review requests to the maintainer; self-merge still requires CI.
 * @NateYip

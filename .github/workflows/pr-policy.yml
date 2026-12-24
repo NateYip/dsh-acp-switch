@@ -6,6 +6,8 @@ on:
     branches:
       - master
       - develop
+      - 'release/*'
+      - 'hotfix/*'
 
 permissions:
   contents: read
@@ -36,6 +38,16 @@ jobs:
           printf 'base=%s head=%s head_repo=%s\n' "$BASE_REF" "$HEAD_REF" "$HEAD_REPO"
 
           case "$BASE_REF" in
+            release/*|hotfix/*)
+              if [[ ! "$BASE_REF" =~ $release_re && ! "$BASE_REF" =~ $hotfix_re ]]; then
+                echo "::error::Expected release/X.Y.Z or hotfix/X.Y.Z."
+                exit 1
+              fi
+              if [[ "$HEAD_REPO" != "$THIS_REPO" || ! "$HEAD_REF" =~ $feature_re ]]; then
+                echo "::error::Release corrections must come from a same-repository feature branch."
+                exit 1
+              fi
+              ;;
             master)
               if [[ "$HEAD_REPO" != "$THIS_REPO" ]]; then
                 echo "::error::A PR to master must come from this repository's release/* or hotfix/* branch."
@@ -106,9 +118,9 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: pnpm exec commitlint --from "$BASE" --to "$HEAD" --git-log-args="--no-merges"
       - name: Verify release source and plugin index
-        if: matrix.node == '24' && github.base_ref == 'master'
+        if: matrix.node == '24' && github.base_ref != 'develop'
         env:
-          SOURCE: ${{ github.head_ref }}
+          SOURCE: ${{ github.base_ref == 'master' && github.head_ref || github.base_ref }}
         run: node scripts/release.mjs verify "$SOURCE"
       - run: pnpm run build
       - run: pnpm test
