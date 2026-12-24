@@ -16,8 +16,8 @@
         "zh": "ACP Agent 切换"
       },
       "description": {
-        "en": "Switch the native DSH conversation to a local ACP v1 stdio agent, with the official ACP Registry icons and a default fallback.",
-        "zh": "在 DSH 原生聊天里切换本机 ACP v1 Agent，目录项使用官方 ACP Registry 图标并带默认兜底。"
+        "en": "Switch local ACP v1 agents in DSH chat, stream replies and release idle processes.",
+        "zh": "在 DSH 原生聊天里切换本机 ACP v1 Agent，支持流式回复和空闲进程回收。"
       },
       "icon": "icons/dsh-acp-switch.svg",
       "author": "NiteYip",
@@ -26,6 +26,18 @@
         "url": "https://github.com/NateYip/dsh-acp-switch"
       },
       "versions": [
+        {
+          "version": "1.4.0",
+          "publishTimestamp": 1798109374,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/NateYip/dsh-acp-switch",
+            "commit": "2617976abd38e052b7940f68764f320747cc45db"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4 || 0.4.0-alpha.1"
+          }
+        },
         {
           "version": "1.3.0",
           "publishTimestamp": 1798104204,
