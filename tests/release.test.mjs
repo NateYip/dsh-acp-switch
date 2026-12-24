@@ -131,6 +131,11 @@ esac
   ])
   const output = release('finish')
   assert.match(output, /release create v1\.1\.0/)
+  assert.ok(
+    output.includes(
+      'dsh plugin --profile web add https://example.org/plugin/releases/download/v1.1.0/example-1.1.0.tgz',
+    ),
+  )
   assert.match(output, /pr create --base develop --head master/)
   assert.equal(git('rev-parse', 'v1.1.0^{commit}'), git('rev-parse', 'master'))
 })

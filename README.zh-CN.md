@@ -20,7 +20,8 @@
 
 | 方式 | 操作 |
 | --- | --- |
-| [npm 公共仓库](https://www.npmjs.com/package/dsh-acp-switch) | `dsh plugin --profile <profile> add dsh-acp-switch`，或在**插件 → 添加插件**里填包名。通过 pnpm 发布的包包含预构建产物 |
+| [GitHub Release 预构建包（推荐）](https://github.com/NateYip/dsh-acp-switch/releases/latest) | 复制发布说明中的安装命令，或下载附件 `dsh-acp-switch-<版本>.tgz` 后执行 `dsh plugin --profile web add "/绝对路径/安装包.tgz"`。不要下载 Source code。无需编译，安装时仍需联网获取依赖 |
+| [npm 公共仓库](https://www.npmjs.com/package/dsh-acp-switch)（发布后） | `dsh plugin --profile <profile> add dsh-acp-switch`，或在**插件 → 添加插件**里填包名。通过 pnpm 发布的包包含预构建产物 |
 | 本地目录 | `dsh plugin --profile web add ./`，或在**插件 → 添加插件**里选目录 |
 | Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`（pnpm 11 需先放行构建脚本，再由 `prepare` 构建 `dist/`） |
 | 插件索引 | 在**发现 → 添加索引源**里填 `https://nateyip.github.io/dsh-acp-switch/index.json`，索引来自 [docs/index.json](docs/index.json) |

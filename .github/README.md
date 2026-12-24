@@ -20,7 +20,8 @@ Use local [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) agents
 
 | Method | How |
 | --- | --- |
-| [Public npm registry](https://www.npmjs.com/package/dsh-acp-switch) | `dsh plugin --profile <profile> add dsh-acp-switch`, or **Plugins → Add plugin** and enter the package name. The package published with pnpm includes prebuilt modules. |
+| [Prebuilt GitHub Release (recommended)](https://github.com/NateYip/dsh-acp-switch/releases/latest) | Copy the install command from the release notes, or download `dsh-acp-switch-<version>.tgz` (not **Source code**) and run `dsh plugin --profile web add "/absolute/path/to/package.tgz"`. No compilation required; installation still downloads dependencies. |
+| [Public npm registry](https://www.npmjs.com/package/dsh-acp-switch) (once published) | `dsh plugin --profile <profile> add dsh-acp-switch`, or **Plugins → Add plugin** and enter the package name. The package published with pnpm includes prebuilt modules. |
 | Local checkout | `dsh plugin --profile web add ./`, or **Plugins → Add plugin** and choose the directory |
 | Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>` (pnpm 11 needs build-script approval, then `prepare` builds `dist/`) |
 | Plugin market | Add `https://nateyip.github.io/dsh-acp-switch/index.json` under **Discover → Add index source**; the index is generated from [docs/index.json](../docs/index.json) |

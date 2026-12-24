@@ -76,20 +76,28 @@ PR 只在 Linux 跑 Node 22/24。`branch-policy` 汇总分支规则、commitlint
 
 未配置时，`gitflow.yml` 在 `develop` 推送后只预览，在 `master` 上提示手动收尾。自动化需要给本仓库安装专用 GitHub App，授予 Contents、Pull requests 读写权限，并在发布分支和标签创建规则中允许该 App（不要放宽 `master` 更新权限或 PR 门禁）。设置 Actions secret `RELEASE_APP_PRIVATE_KEY` 和变量 `RELEASE_APP_CLIENT_ID` 后，`develop` 推送自动执行 `release:pr`，`master` 合入自动执行 `release:finish`。普通 `GITHUB_TOKEN` 不用于创建 PR 或标签。
 
+### GitHub Release 预构建包
+
+发布正式 GitHub Release 后，`publish.yml` 自动校验 `master`、标签、最新 Release 与清单版本，构建、测试并将 `dsh-acp-switch-<版本>.tgz` 上传到 Release。此步骤不需要 npm 发布权限。工作流会下载附件逐字节比对，再用 `pnpm run test:package --release` 通过公开链接安装并连接测试 Agent。安装命令在 Release 说明中，上传完成后可用。
+
+从 `master` 重试 `gh workflow run publish.yml --ref master` 时，同名附件只校验不覆盖。若内容不符，先检查版本、源码和构建环境；不要移动标签或覆盖已分发的包。若已开启 npm 发布，重试也会执行下方的 npm 流程。
+
 ### 使用 pnpm 发布到 npm 公共仓库
 
-首次发包由维护者在 GitHub Release 就绪后手动执行。确认 `master`、标签与 `package.json` 对应，核对登录账号和包内容；不要把令牌写入仓库。
+首次发包由维护者在 GitHub Release 附件就绪后手动执行。确认 `master`、标签与 `package.json` 对应，复用已验证的附件，核对登录账号和包内容；不要把令牌写入仓库。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm test
 pnpm run build
 pnpm whoami --registry=https://registry.npmjs.org/
-pnpm pack
-pnpm run test:package
-file="dsh-acp-switch-$(node -p 'require("./package.json").version').tgz"
-pnpm publish "./$file" --dry-run --access public
-pnpm publish "./$file" --access public
+version=$(node -p 'require("./package.json").version')
+file="dsh-acp-switch-$version.tgz"
+gh release download "v$version" --pattern "$file" --skip-existing &&
+gh release download "v$version" --pattern "$file" --output - | cmp - "$file" &&
+pnpm run test:package &&
+pnpm publish "./$file" --dry-run --access public --registry=https://registry.npmjs.org/ &&
+pnpm publish "./$file" --access public --registry=https://registry.npmjs.org/ &&
 pnpm run test:package --published
 ```
 
