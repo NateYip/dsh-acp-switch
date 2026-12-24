@@ -26,7 +26,12 @@ export const zh = {
   'updates.restart': '已安装更新，请重启 DSH。',
   'updates.failed': '安装失败，请重新检查更新。',
   'updates.pending': '安装尚未完成，请前往插件管理页查看。',
-  'updates.busy': '当前有任务正在运行，请稍后重试。',
+  'updates.busy': '当前有会话正在处理中，请等待结束后再更新。',
+  'updates.buildsTitle': '需要允许构建脚本',
+  'updates.buildsHint':
+    '此版本包含构建脚本，pnpm 需要你的明确授权才能继续安装（将写入当前配置的 pnpm-workspace.yaml）：',
+  'updates.buildsCaution': '请确认这是你信任的插件版本后再允许。',
+  'updates.approveBuilds': '允许并继续更新',
   'plugin.title': '插件设置',
   'plugin.docs': '查看使用文档 ↗',
   'plugin.session': '会话与登录',
@@ -76,7 +81,14 @@ export const en = {
   'updates.restart': 'Update installed. Restart DSH to apply it.',
   'updates.failed': 'Installation failed. Check for updates again.',
   'updates.pending': 'Installation is incomplete. Check the Plugins page.',
-  'updates.busy': 'Tasks are running. Please try again later.',
+  'updates.busy':
+    'Sessions are currently running. Wait for them to finish before updating.',
+  'updates.buildsTitle': 'Build script approval required',
+  'updates.buildsHint':
+    'This release runs build scripts. pnpm requires your explicit approval to continue (saved to pnpm-workspace.yaml in this profile):',
+  'updates.buildsCaution':
+    'Only approve build scripts from a plugin release you trust.',
+  'updates.approveBuilds': 'Approve and continue updating',
   'plugin.title': 'Plugin settings',
   'plugin.docs': 'View documentation ↗',
   'plugin.session': 'Sessions and sign-in',

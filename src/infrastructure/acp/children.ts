@@ -105,6 +105,12 @@ export class Children {
     this.nodes.set(id, child)
     return child
   }
+  hasActive() {
+    for (const child of this.nodes.values())
+      if (child.state === 'running' || child.state === 'requires_action')
+        return true
+    return false
+  }
   clear(root: string) {
     for (const child of this.list(root)) this.nodes.delete(child.id)
   }
