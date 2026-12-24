@@ -32,6 +32,8 @@ export const zh = {
   'error.childCancel': '子任务已变化或不允许取消',
   'error.mcp': 'Agent 不支持 MCP {name}',
   'error.directories': 'Agent 不支持附加目录',
+  'error.systemPrompt': 'Agent 不支持系统提示词',
+  'error.systemPromptOverride': 'Agent 不支持覆盖模式系统提示词',
   'error.finishLogin': '请先完成终端登录',
   'error.restoring': '会话正在恢复',
   'error.restore': 'Agent 无法恢复此会话，请新建对话',
@@ -182,6 +184,9 @@ export const en = {
   'error.childCancel': 'The subtask changed or cannot be cancelled',
   'error.mcp': 'This agent does not support MCP {name}',
   'error.directories': 'This agent does not support additional directories',
+  'error.systemPrompt': 'This agent does not support system prompts',
+  'error.systemPromptOverride':
+    'This agent does not support override mode for system prompts',
   'error.finishLogin': 'Finish signing in through the terminal first',
   'error.restoring': 'Restoring session',
   'error.restore': 'The agent cannot restore this session. Start a new chat.',

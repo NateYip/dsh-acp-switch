@@ -296,11 +296,12 @@ export function Manual({ s, bus, configureOnly }: BrowseProps) {
     a = editing ? s.agents.find((a) => a.id === s.managed) : s.params
   const [localTools, allow] = useState(!!a?.localTools)
   if (!a) return null
-  const { env, mcpServers, additionalDirectories } = a
+  const { env, mcpServers, additionalDirectories, systemPrompt } = a
   const advanced =
     Object.keys(env || {}).length ||
     mcpServers?.length ||
-    additionalDirectories?.length
+    additionalDirectories?.length ||
+    !!systemPrompt
   const read = (form: HTMLFormElement): AgentInput => {
     const f = new FormData(form)
     const { command, args } = parseCommand(String(f.get('command') ?? ''))
@@ -315,7 +316,13 @@ export function Manual({ s, bus, configureOnly }: BrowseProps) {
       typeof opts !== 'object' ||
       Array.isArray(opts) ||
       Object.keys(opts).some(
-        (k) => !['env', 'mcpServers', 'additionalDirectories'].includes(k),
+        (k) =>
+          ![
+            'env',
+            'mcpServers',
+            'additionalDirectories',
+            'systemPrompt',
+          ].includes(k),
       )
     )
       throw problem('error.invalidField')
@@ -379,13 +386,18 @@ export function Manual({ s, bus, configureOnly }: BrowseProps) {
             defaultValue={
               advanced
                 ? JSON.stringify(
-                    { env, mcpServers, additionalDirectories },
+                    {
+                      env,
+                      mcpServers,
+                      additionalDirectories,
+                      ...(systemPrompt ? { systemPrompt } : {}),
+                    },
                     null,
                     2,
                   )
                 : ''
             }
-            placeholder='{"env":{},"mcpServers":[],"additionalDirectories":[]}'
+            placeholder='{"env":{},"mcpServers":[],"additionalDirectories":[],"systemPrompt":{"mode":"append","text":""}}'
           />
         </label>
         <div className="acp-line">

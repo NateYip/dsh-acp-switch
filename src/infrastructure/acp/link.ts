@@ -41,6 +41,7 @@ import { Readable, Writable } from 'node:stream'
 import {
   problem,
   check,
+  codeOf,
   formatMessage,
   type MessageKey,
 } from '../../shared/check.js'
@@ -327,7 +328,11 @@ exec /bin/sh "$@"
         {
           protocolVersion: PROTOCOL_VERSION,
           clientCapabilities: caps,
-          clientInfo: { name: 'dsh-acp-switch', version: pkg.version },
+          clientInfo: {
+            name: 'dsh-acp-switch',
+            title: 'DSH ACP Switch',
+            version: pkg.version,
+          },
         },
         launcher ? 120000 : 20000,
       )
@@ -427,11 +432,14 @@ exec /bin/sh "$@"
   question(q: Question) {
     const sid = q.params.sessionId
     const child = sid ? this.children.get(sid) : undefined
+    const flags = this.questions.flagsOf(q.id)
     return {
       ...q,
       agent: this.agent.name,
       cwd: child ? this.children.cwd(child.id, this.cwd) : this.cwd,
       child: child ? child.title || child.id : undefined,
+      ...(flags?.outsideRoot ? { outsideRoot: true } : {}),
+      ...(flags?.sensitiveTarget ? { sensitiveTarget: true } : {}),
     }
   }
   async cancelChild(root: string, sid: string, key: string) {
@@ -506,6 +514,8 @@ exec /bin/sh "$@"
     event = { ...event, childId: child?.id }
     if (child) {
       if (event.sessionUpdate === 'available_commands_update') return
+      if (event.sessionUpdate === 'current_mode_update' && !replay?.capture)
+        child.mode = event.currentModeId
       if (event.sessionUpdate === 'config_option_update' && !replay?.capture) {
         child.booleanConfig = {}
         child.config = event.configOptions.map((o, i) => {
@@ -568,7 +578,7 @@ exec /bin/sh "$@"
     else this.db.recordActivity(id, event, seq)
   }
   options() {
-    const { mcpServers, additionalDirectories } = this.agent
+    const { mcpServers, additionalDirectories, systemPrompt } = this.agent
     for (const m of mcpServers)
       if ('type' in m)
         check(this.caps.mcpCapabilities?.[m.type], 'error.mcp', {
@@ -576,10 +586,23 @@ exec /bin/sh "$@"
         })
     if (additionalDirectories.length)
       check(this.sc.additionalDirectories, 'error.directories')
+    if (systemPrompt) {
+      check(this.sc.systemPrompt, 'error.systemPrompt')
+      if (systemPrompt.mode === 'override')
+        check(this.sc.systemPrompt?.mode?.override, 'error.systemPromptOverride')
+    }
     return {
       cwd: this.cwd,
       mcpServers,
       ...(additionalDirectories.length ? { additionalDirectories } : {}),
+      ...(systemPrompt
+        ? {
+            systemPrompt: {
+              mode: systemPrompt.mode,
+              content: [{ type: 'text' as const, text: systemPrompt.text }],
+            },
+          }
+        : {}),
     }
   }
   async open(
@@ -682,12 +705,17 @@ exec /bin/sh "$@"
     if (this.sc.close)
       void this.request('session/close', { sessionId: sid }, 5000).then(
         () => this.detached.delete(sid),
-        () => {},
+        (e) => {
+          if (codeOf(e) === -32002) this.detached.delete(sid)
+        },
       )
   }
   async end(sid: string) {
     if (!this.active.has(sid)) return
-    if (this.sc.close) await this.request('session/close', { sessionId: sid })
+    if (this.sc.close)
+      await this.request('session/close', { sessionId: sid }).catch((e) => {
+        if (codeOf(e) !== -32002) throw e
+      })
     this.release(sid)
   }
   private release(sid: string) {

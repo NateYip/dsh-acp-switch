@@ -23,6 +23,15 @@ const server = z.union([
     headers: z.array(pair.extend({ name: text })).default([]),
   }),
 ])
+const systemPrompt = z.object({
+  mode: z.enum(['append', 'override']).default('append'),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(65536)
+    .refine((v) => !v.includes('\0')),
+})
 export const config = z.object({
   registryId: text.optional(),
   name: text,
@@ -38,6 +47,7 @@ export const config = z.object({
   env: z.record(key, z.string()).default({}),
   additionalDirectories: z.array(absolute).default([]),
   mcpServers: z.array(server).default([]),
+  systemPrompt: systemPrompt.optional(),
   localTools: z.boolean().default(false),
 })
 

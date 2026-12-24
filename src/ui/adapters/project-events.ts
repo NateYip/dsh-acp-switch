@@ -26,10 +26,87 @@ type Update<K extends StoredEvent['sessionUpdate']> = Extract<
   { sessionUpdate: K }
 >
 
+// Neutralize terminal escape/control sequences before displaying output.
+export function sanitizeTerminalText(text: string): string {
+  return text
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001b[@-Z\\-_]/g, '')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
+}
+
+const PATH_KEYS = new Set(['path', 'file_path', 'filePath', 'target_file'])
+
+export function visibleLocations(
+  locations?: ToolItem['locations'],
+  content?: ToolItem['content'],
+) {
+  if (!locations?.length) return []
+  const diffPaths = new Set(
+    (content ?? []).flatMap((c) => (c.type === 'diff' ? [c.path] : [])),
+  )
+  if (!diffPaths.size) return locations
+  return locations.filter((l) => !diffPaths.has(l.path))
+}
+
+export function isRedundantPathInput(
+  rawInput: unknown,
+  locations?: ToolItem['locations'],
+): boolean {
+  if (
+    !locations?.length ||
+    !rawInput ||
+    typeof rawInput !== 'object' ||
+    Array.isArray(rawInput)
+  )
+    return false
+  const entries = Object.entries(rawInput as Record<string, unknown>).filter(
+    ([, v]) => v !== undefined && v !== null && v !== '',
+  )
+  if (!entries.length) return false
+  const paths = new Set(locations.map((l) => l.path))
+  return entries.every(
+    ([k, v]) => PATH_KEYS.has(k) && typeof v === 'string' && paths.has(v),
+  )
+}
+
+export function flatToolEntries(value: unknown): [string, string][] | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    ([, v]) => v !== undefined && v !== null,
+  )
+  if (!entries.length || entries.length > 8) return null
+  const rows: [string, string][] = []
+  for (const [k, v] of entries) {
+    if (typeof v === 'string') {
+      if (v.includes('\n') || v.length > 160) return null
+      rows.push([k, v])
+    } else if (typeof v === 'number' || typeof v === 'boolean') {
+      rows.push([k, String(v)])
+    } else {
+      return null
+    }
+  }
+  return rows
+}
+
 function append(blocks: ContentBlock[], block: ContentBlock) {
   const last = blocks.at(-1)
   if (last?.type === 'text' && block.type === 'text') last.text += block.text
   else blocks.push({ ...block })
+}
+
+function mergeTool(prior: ToolItem, next: ToolItem) {
+  prior.sessionUpdate = next.sessionUpdate
+  if (next.title != null) prior.title = next.title
+  if (next.name != null) prior.name = next.name
+  if (next.kind != null) prior.kind = next.kind
+  if (next.status != null) prior.status = next.status
+  if (next.content != null) prior.content = next.content
+  if (next.locations != null) prior.locations = next.locations
+  if (next.rawInput != null) prior.rawInput = next.rawInput
+  if (next.rawOutput != null) prior.rawOutput = next.rawOutput
+  if (next._meta !== undefined) prior._meta = next._meta
 }
 
 // IDs live in a single ACP session. Group before projecting so identical
@@ -143,7 +220,7 @@ export function project(events: StoredEvent[]) {
     }
     if (type === 'tool_call' || type === 'tool_call_update') {
       const prior = tools.get(e.toolCallId)
-      if (prior) Object.assign(prior, e, { seq: prior.seq })
+      if (prior) mergeTool(prior, e)
       else {
         const t = { ...e }
         tools.set(e.toolCallId, t)

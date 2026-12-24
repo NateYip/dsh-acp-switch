@@ -77,9 +77,11 @@ function stateLabel(c: Child) {
           ? t('message.executionFailed')
           : c.reason === 'end_turn'
             ? t('message.completed')
-            : t('message.idle')
+            : c.reason
+              ? c.reason
+              : t('message.idle')
     default:
-      return t('message.unconfirmed')
+      return c.state || t('message.unconfirmed')
   }
 }
 
@@ -160,17 +162,30 @@ export function SessionUpdates({ s, bus }: Props) {
               </div>
               {focus === c.id && (
                 <>
+                  {c.error && (
+                    <small className="acp-error">
+                      {c.error.message} ({c.error.code})
+                    </small>
+                  )}
                   <small>
-                    {c.cwd} {c.additionalDirectories?.join(' · ')}{' '}
-                    {c.config
-                      ?.map((label, i) => {
+                    {[
+                      c.cwd,
+                      ...(c.effectiveAdditionalDirectories ??
+                        c.additionalDirectories ??
+                        []),
+                      c.mode
+                        ? t('message.modeLabel', { mode: c.mode })
+                        : undefined,
+                      ...(c.config?.map((label, i) => {
                         const option = c.booleanConfig?.[i]
                         return option
                           ? option.name +
                               ' · ' +
                               t(option.value ? 'message.on' : 'message.off')
                           : label
-                      })
+                      }) ?? []),
+                    ]
+                      .filter(Boolean)
                       .join(' · ')}
                   </small>
                   <ChildLog bus={bus} id={id} child={c} />

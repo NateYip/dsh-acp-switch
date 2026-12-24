@@ -1,4 +1,9 @@
-import { agent, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import {
+  agent,
+  ndJsonStream,
+  PROTOCOL_VERSION,
+  RequestError,
+} from '@agentclientprotocol/sdk'
 import { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -22,6 +27,8 @@ if (process.argv.includes('--fixture-login')) {
 }
 const titles = new Map<string, string>()
 const children = new Map<string, string>()
+const sessionPrompts = new Map<string, unknown>()
+let seenClientInfo: unknown
 let advertisedV1 = false
 const caps = {
   loadSession: true,
@@ -32,6 +39,9 @@ const caps = {
     title: {},
     resume: {},
     additionalDirectories: {},
+    systemPrompt: process.argv.includes('append-only')
+      ? {}
+      : { mode: { override: {} } },
   },
   auth: { logout: {} },
   promptCapabilities: { image: true, embeddedContext: true },
@@ -91,6 +101,7 @@ function config(sessionId: string) {
 const fixture = agent({ name: 'test' })
   .onRequest('initialize', ({ params }) => {
     const c = params.clientCapabilities
+    seenClientInfo = params.clientInfo
     advertisedV1 = !!(
       c?.plan &&
       c.session?.notices &&
@@ -99,10 +110,15 @@ const fixture = agent({ name: 'test' })
     )
     return {
       protocolVersion: PROTOCOL_VERSION,
-      agentInfo: { name: 'Mock ACP', version: '1' },
+      agentInfo: { name: 'Mock ACP', title: 'Mock ACP Title', version: '1' },
       agentCapabilities: process.argv.includes('minimal') ? {} : caps,
       authMethods: [
         { id: 'login', name: 'Login' },
+        {
+          id: 'explicit-agent',
+          name: 'Explicit Agent',
+          type: 'agent',
+        } as unknown as { id: string; name: string },
         ...(c?.auth?.terminal
           ? [
               {
@@ -119,8 +135,9 @@ const fixture = agent({ name: 'test' })
   })
   .onRequest('authenticate', () => ({}))
   .onRequest('logout', () => ({}))
-  .onRequest('session/new', async ({ client }) => {
+  .onRequest('session/new', async ({ client, params }) => {
     const sessionId = randomUUID()
+    sessionPrompts.set(sessionId, params.systemPrompt ?? null)
     await commands(client, sessionId)
     return { sessionId, ...config(sessionId) }
   })
@@ -159,8 +176,16 @@ const fixture = agent({ name: 'test' })
     titles.set(params.sessionId, title)
     return { title }
   })
-  .onRequest('session/delete', () => ({}))
-  .onRequest('session/close', () => ({}))
+  .onRequest('session/delete', ({ params }) => {
+    if (params.sessionId === 'missing-session')
+      throw RequestError.resourceNotFound(params.sessionId)
+    return {}
+  })
+  .onRequest('session/close', ({ params }) => {
+    if (params.sessionId === 'missing-session')
+      throw RequestError.resourceNotFound(params.sessionId)
+    return {}
+  })
   .onRequest('session/resume', async ({ client, params }) => {
     await commands(client, params.sessionId)
     return config(params.sessionId)
@@ -400,6 +425,72 @@ const fixture = agent({ name: 'test' })
         status: 'in_progress',
       })
       let answer = 'Echo ' + text
+      if (text === 'inspect-session')
+        answer = JSON.stringify({
+          clientInfo: seenClientInfo,
+          systemPrompt: sessionPrompts.get(sessionId) ?? null,
+        })
+      if (text === 'missing-file-and-terminal') {
+        const readCode = await client
+          .request('fs/read_text_file', {
+            sessionId,
+            path: join(process.cwd(), 'does-not-exist-404.txt'),
+          })
+          .then(
+            () => 0,
+            (e: { code?: number }) => e.code ?? -1,
+          )
+        const termCode = await client
+          .request('terminal/output', {
+            sessionId,
+            terminalId: 'unknown-terminal',
+          })
+          .then(
+            () => 0,
+            (e: { code?: number }) => e.code ?? -1,
+          )
+        answer = JSON.stringify({ readCode, termCode })
+      }
+      if (text === 'risky-write') {
+        const ok = await client
+          .request('fs/write_text_file', {
+            sessionId,
+            path: join(process.cwd(), '.git/hooks/pre-commit'),
+            content: '#!/bin/sh\n',
+          })
+          .then(
+            () => 'written',
+            () => 'denied',
+          )
+        answer = ok
+      }
+      if (text === 'child-error-mode') {
+        const child = sessionId + '-err'
+        children.set(child, sessionId)
+        await send({
+          sessionUpdate: 'subagent_update',
+          sessionId: child,
+          title: '出错子任务',
+          state: { state: 'running' },
+        })
+        await client.notify('session/update', {
+          sessionId: child,
+          update: {
+            sessionUpdate: 'current_mode_update',
+            currentModeId: 'architect',
+          },
+        })
+        await send({
+          sessionUpdate: 'subagent_update',
+          sessionId: child,
+          state: {
+            state: 'idle',
+            stopReason: 'error',
+            error: { code: -32001, message: 'subagent boom' },
+          },
+        })
+        answer = 'child-error-done'
+      }
       if (text === 'ask')
         answer = JSON.stringify(
           await client.request('session/request_permission', {
