@@ -17,6 +17,7 @@ import pkg from '../../../package.json' with { type: 'json' }
 type LiveSession = ActiveConfig & {
   publish?: Publish
   onActivity?: () => void
+  promptId?: acp.JsonRpcId
   collect?: string[]
   notices: LiveNotice[]
 }
@@ -34,7 +35,8 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { delimiter, dirname, isAbsolute, basename, join } from 'node:path'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
-import { searchPaths } from '../discovery.js'
+import { executableName, searchPaths } from '../discovery.js'
+import { windowsNpx } from './windows-npx.js'
 import { Readable, Writable } from 'node:stream'
 import {
   problem,
@@ -116,11 +118,27 @@ export class Link {
   private async launch() {
     const env = await this.db.environment(this.agent)
     const a = this.agent
-    const launcher =
-      a.registryId && ['npx', 'uvx'].includes(basename(a.command))
+    let command = a.command
+    const name = executableName(basename(command)) || basename(command)
+    const launcher = a.registryId && ['npx', 'uvx'].includes(name)
+    if (process.platform === 'win32') {
+      // Storage returns a plain object; Windows often spells PATH as Path.
+      for (const key of Object.keys(env)) {
+        if (key !== 'PATH' && key.toUpperCase() === 'PATH') {
+          env.PATH ??= env[key]
+          delete env[key]
+        }
+      }
+    }
     // A GUI process may not inherit the shell's Node installation. Keep an
     // explicitly configured PATH, and don't resolve npx via the project's .bin.
-    if (!Object.hasOwn(a.env, 'PATH') && !a.secrets.includes('PATH')) {
+    if (
+      ![...Object.keys(a.env), ...a.secrets].some((key) =>
+        process.platform === 'win32'
+          ? key.toUpperCase() === 'PATH'
+          : key === 'PATH',
+      )
+    ) {
       const dirs = await searchPaths(undefined, env.PATH)
       if (a.registryId && isAbsolute(a.command))
         dirs.unshift(dirname(a.command))
@@ -131,24 +149,32 @@ export class Link {
     if (launcher) {
       const isolated = join(this.db.dir, 'launchers', a.id)
       await mkdir(isolated, { recursive: true, mode: 0o700 })
-      if (basename(a.command) === 'uvx') {
+      if (name === 'uvx') {
         // Resolve project configuration separately from the tool's working directory.
         args = ['--project', isolated, ...args]
       } else {
         cwd = isolated
-        if (process.platform !== 'win32') {
+        if (process.platform === 'win32') {
+          const npx = await windowsNpx(command, args, env, isolated, this.cwd)
+          command = npx.command
+          args = npx.args
+        } else {
           // npm resolves the package and builds PATH outside the workspace.
           // Only its final npx command changes directory, never install scripts.
           const shell = join(isolated, 'agent-shell')
           const tmp = `${shell}.${randomUUID()}`
-          await writeFile(tmp, `#!/bin/sh
+          await writeFile(
+            tmp,
+            `#!/bin/sh
 if [ "$npm_lifecycle_event" = npx ]; then
   cd "\${DSH_ACP_CWD:?}" || exit 1
   export PWD INIT_CWD="$PWD"
   unset DSH_ACP_CWD npm_config_script_shell
 fi
 exec /bin/sh "$@"
-`, { mode: 0o700, flag: 'wx' })
+`,
+            { mode: 0o700, flag: 'wx' },
+          )
           await rename(tmp, shell)
           env.DSH_ACP_CWD = this.cwd
           args = [`--script-shell=${shell}`, ...args]
@@ -157,7 +183,7 @@ exec /bin/sh "$@"
     }
     env.PWD = cwd
     check(!this.closed, 'error.closed')
-    return { cwd, env, launcher, args }
+    return { cwd, env, launcher, command, args }
   }
   async startLogin({ key, session, methodId }: Payload<'terminalLogin'>) {
     const method = this.info.authMethods?.find((m) => m.id === methodId)
@@ -175,15 +201,8 @@ exec /bin/sh "$@"
     })
     this.login = login
     try {
-      const { cwd, env, args } = await this.launch()
-      await login.start(
-        this.terminals,
-        this.agent.command,
-        args,
-        cwd,
-        env,
-        method,
-      )
+      const { cwd, env, command, args } = await this.launch()
+      await login.start(this.terminals, command, args, cwd, env, method)
       return login.id
     } catch {
       login.close()
@@ -192,8 +211,8 @@ exec /bin/sh "$@"
     }
   }
   private async start(): Promise<this> {
-    const { cwd, env, launcher, args } = await this.launch()
-    const proc = (this.proc = spawn(this.agent.command, args, {
+    const { cwd, env, launcher, command, args } = await this.launch()
+    const proc = (this.proc = spawn(command, args, {
       cwd,
       env,
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -233,15 +252,28 @@ exec /bin/sh "$@"
           .finally(() => this.touch(params.sessionId))
       })
       .onRequest('elicitation/create', ({ params, signal }) => {
-        const sid =
+        let sid =
           'sessionId' in params && typeof params.sessionId === 'string'
             ? params.sessionId
             : undefined
+        // Request-scoped forms may also belong to auth/configuration. Only
+        // associate a form with a turn on an exact JSON-RPC request match.
+        if (!sid && 'requestId' in params && params.requestId != null) {
+          for (const [id, session] of this.sessions) {
+            if (session.promptId !== params.requestId) continue
+            sid = id
+            break
+          }
+        }
         if (sid && !this.accepts(sid, true))
           return { action: 'cancel' as const }
         this.touch(sid)
         return this.questions
-          .ask('elicitation', params, signal)
+          .ask(
+            'elicitation',
+            sid ? { ...params, sessionId: sid } : params,
+            signal,
+          )
           .finally(() => this.touch(sid))
       })
     const caps: acp.ClientCapabilities = {
@@ -259,15 +291,32 @@ exec /bin/sh "$@"
       caps.auth = { terminal: true }
       this.terminalLoginKey = randomUUID()
     }
-    this.conn = app.connect(
-      ndJsonStream(
-        Writable.toWeb(proc.stdin),
-        Readable.toWeb(proc.stdout) as ReadableStream<Uint8Array>,
-        {
-          maxMessageBytes: 64 * 1024 ** 2,
-        },
-      ),
+    const stream = ndJsonStream(
+      Writable.toWeb(proc.stdin),
+      Readable.toWeb(proc.stdout) as ReadableStream<Uint8Array>,
+      { maxMessageBytes: 64 * 1024 ** 2 },
     )
+    // The SDK assigns request IDs internally; observe them before serialization.
+    const writer = stream.writable.getWriter()
+    this.conn = app.connect({
+      readable: stream.readable,
+      writable: new WritableStream<acp.AnyMessage>({
+        write: (message) => {
+          if (
+            'method' in message &&
+            message.method === 'session/prompt' &&
+            'id' in message
+          ) {
+            const { sessionId } = message.params as acp.PromptRequest
+            const session = this.sessions.get(sessionId)
+            if (session?.onActivity) session.promptId = message.id
+          }
+          return writer.write(message)
+        },
+        close: () => writer.close(),
+        abort: (reason) => writer.abort(reason),
+      }),
+    })
     this.conn.closed.then(
       () => this.close(),
       () => this.close(),
