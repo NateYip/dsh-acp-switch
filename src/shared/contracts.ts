@@ -35,7 +35,11 @@ const value = z.union([
 const schemas = {
   updates: z.union([
     z.strictObject({ action: z.enum(['status', 'check', 'enable', 'disable']) }),
-    z.strictObject({ action: z.literal('install'), token: z.uuid() }),
+    z.strictObject({
+      action: z.literal('install'),
+      token: z.uuid(),
+      approveBuilds: z.boolean().optional(),
+    }),
   ]),
   settings: z.strictObject({}),
   savePreferences: z.strictObject({

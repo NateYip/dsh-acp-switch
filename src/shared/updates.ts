@@ -6,6 +6,8 @@ export interface UpdateState {
   checked?: number
   error?: boolean
   token?: string
+  busy?: boolean
+  pendingBuilds?: string[]
   outcome?: 'applied' | 'restart' | 'failed' | 'pending' | 'busy'
 }
 

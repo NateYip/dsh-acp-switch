@@ -38,7 +38,7 @@ export function registerRpc(
           updates ??= new Updates(
             bridge.service.db.dir,
             () => ctx.get?.('pluginManager'),
-            () => bridge.service.busy.size > 0,
+            () => bridge.busy,
           )
           value = await updates.run(call[1])
         } else if (call[0] === 'settings') {
@@ -83,4 +83,5 @@ export function registerRpc(
       }
     },
   )
+  return () => updates?.dispose()
 }
