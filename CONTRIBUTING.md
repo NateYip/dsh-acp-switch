@@ -40,50 +40,60 @@ git switch -c feature/123-add-login
 # 开发并提交
 git push -u origin feature/123-add-login
 gh pr create --base develop --fill
+gh pr checks --watch --fail-fast
+gh pr merge --merge --match-head-commit "$(git rev-parse HEAD)" --delete-branch
 ```
 
 合并要求：
 
 1. 先同步 `develop`，解决冲突，并在 PR 描述中说明变更和验证结果。
-2. 使用 `package.json` 固定的 pnpm 版本（可用 `corepack pnpm`），在本地跑通 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm test` 和 `pnpm run build`；改动会影响打包内容时再运行 `pnpm pack --dry-run`。
+2. 使用 `package.json` 固定的 pnpm 版本（可用 `corepack pnpm`），在本地跑通 `pnpm install --frozen-lockfile`、`pnpm run build`（包含类型检查）和 `pnpm test`。变更分发内容时再执行 `pnpm pack && pnpm run test:package`。
 3. 等待 `branch-policy` 检查通过，再使用 **Create a merge commit** 合并。仓库只允许 merge commit，不使用 squash 或 rebase 合并共享分支。
 4. 功能分支合并后删除。不要 force-push 已共享的分支；需要强制更新自己的未合并分支时，先确认不会影响他人的 PR。
 
 禁止 `feature/*` 直接合入 `master`，也禁止把 `develop` 当发布分支直接合入 `master`。
 
+### 提交与检查
+
+每条非合并提交使用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)，例如 `feat(session): 支持恢复会话`。保留 merge commit，因此版本依据提交而非 PR 标题。无需手改版本号。
+
+- `feat!:`、`fix!:` 等带 `!` 的提交，或正文含 `BREAKING CHANGE:` 的提交：major。
+- `feat:`：minor；`fix:`、`perf:`、`revert:`：patch。多种变更取最高级别。
+- 仅 `docs`、`ci`、`chore`、`test`、`style`、`build`、`refactor` 不发版，除非声明破坏性变更。
+
+PR 只在 Linux 跑 Node 22/24。`branch-policy` 汇总分支规则、commitlint、类型检查、构建、测试、隔离发版演练、禁用安装脚本和可选依赖的装包验证。`pnpm run test:dsh` 只选符合 `engines.dsh` 的最新正式版，没匹配时明确跳过；查询失败会报错。Playwright 仅按需本地运行 `pnpm run test:browser`。Dependabot 每周将依赖和 Actions 更新提到 `develop`，仅允许同仓库 `dependabot[bot]` 使用 `dependabot/*` 分支。
+
 ## Release 规范
 
 版本号遵循 [SemVer 2.0.0](https://semver.org/lang/zh-CN/)：破坏性变更升 `major`，向后兼容的新功能升 `minor`，向后兼容的修复升 `patch`。发布标签统一为 `v<major>.<minor>.<patch>`，例如 `v0.8.0`。已发布版本号和标签不可复用、移动或重打。
 
-1. 确认 `develop` 已包含本次发布内容，且工作区干净。由 owner 从 `develop` 创建 `release/<version>`。
-2. 只在该分支做发布收尾：更新 `package.json` 版本，以及所有随版本变化的元数据（`locale/en.json`、`locale/zh.json`、`docs/index.json` 和发布说明）。不要在 release 分支引入新功能。
-3. 向 `master` 发起 `release/<version>` 的 PR，完成发布清单并取得 owner 的 code owner 批准；确认 `branch-policy` 通过后，以 merge commit 合入。
-4. owner 在刚合入的 `master` 提交上创建 `v<version>` 标签和 GitHub Release。建议使用 annotated tag 并检查 GitHub 自动生成的 release notes：
+1. 在同步好的 `develop` 上执行 `git fetch origin --tags`、`pnpm install --frozen-lockfile` 和 `pnpm run release:preview`，查看 release-it 推导的版本和变更说明。发布前核对本地化、Registry 快照、图标与迁移说明。需要更新时先通过功能 PR 合入。
+2. `pnpm run release:pr` 从干净的 `develop` 创建 `release/<version>`，生成版本和 `CHANGELOG.md`，再以独立提交更新 `docs/index.json`，使索引指向内容相同的前一个提交。自动推送并通过 `gh` 创建 PR。已有待审发布则只显示链接，不覆盖或追加变更。若推送后创建 PR 失败，检查远端分支后用 `gh pr create --base master --head release/<version> --fill` 恢复。
+3. 确认变更、升级说明和检查结果，取得 CODEOWNER 审批后使用 `gh pr merge <PR> --merge`。GitHub 不允许自审；只有一个 owner 时，宜由下述 GitHub App 创建发布 PR，owner 审批并合并。脚本不绕过保护。
+4. 切到 `master` 并 `git pull --ff-only`，安装锁定依赖后执行 `pnpm run release:finish`。校验合入的 PR、索引源码与 master 后，创建 annotated tag、GitHub Release 和 `master → develop` 回合并 PR。不会移动已有标签。等检查通过后用 `gh` 合并回合并 PR，确保下次能从最新标签计算版本。
 
-   ```sh
-   git switch master
-   git pull --ff-only
-   git tag -a v0.8.0 -m "v0.8.0"
-   git push origin v0.8.0
-   gh release create v0.8.0 --verify-tag --generate-notes --title v0.8.0
-   ```
+### 可选：启用云端 Gitflow
 
-   发布说明至少列出：变更摘要、升级或迁移注意事项、验证结果，以及完整提交或 PR 范围。
-5. 将 `release/<version>` 回合并到 `develop`（`master` 回合并到 `develop` 也可以），再删除 release 分支。合并后再次确认 `develop` 未丢失发布分支上的版本号和元数据。
-6. 不从 feature 分支或本地临时分支打发布标签；不在 `master` 之外发布稳定版本。npm 等外部制品发布必须基于对应 GitHub Release 的 `master` 提交。
+未配置时，`gitflow.yml` 在 `develop` 推送后只预览，在 `master` 上提示手动收尾。自动化需要给本仓库安装专用 GitHub App，授予 Contents、Pull requests 读写权限，并在发布分支和标签创建规则中允许该 App（不要放宽 `master` 审批）。设置 Actions secret `RELEASE_APP_PRIVATE_KEY` 和变量 `RELEASE_APP_CLIENT_ID` 后，`develop` 推送自动执行 `release:pr`，`master` 合入自动执行 `release:finish`。普通 `GITHUB_TOKEN` 不用于创建 PR 或标签。
 
 ### 使用 pnpm 发布到 npm 公共仓库
 
-在上述 GitHub Release 就绪后，确认 `master` 当前提交、标签与 `package.json` 版本一致。核对登录账号和包内容（含 `LICENSE`、`dist/index.js` 和 `dist/client.js`），再发布。不要把令牌写入仓库。
+首次发包由维护者在 GitHub Release 就绪后手动执行。确认 `master`、标签与 `package.json` 对应，核对登录账号和包内容；不要把令牌写入仓库。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm test
 pnpm run build
 pnpm whoami --registry=https://registry.npmjs.org/
-pnpm publish --dry-run --access public
-pnpm publish --access public
+pnpm pack
+pnpm run test:package
+file="dsh-acp-switch-$(node -p 'require("./package.json").version').tgz"
+pnpm publish "./$file" --dry-run --access public
+pnpm publish "./$file" --access public
+pnpm run test:package --published
 ```
+
+之后在 npm 包设置中配置 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)：GitHub Actions，仓库 `NateYip/dsh-acp-switch`，文件名 `publish.yml`，不指定 environment。最后将 Actions 变量 `NPM_TRUSTED_PUBLISHING` 设为 `true`。发布稳定 GitHub Release 后，工作流校验当前 master、最新正式 Release、标签与版本，构建和测试一次，仅发布作业持有 OIDC 权限，使用 pnpm 发布同一 tarball，再核对 SHA-512 并从公共仓库安装验证。可从 `master` 重试 `gh workflow run publish.yml --ref master`；已存在的版本只校验，不覆盖。
 
 ## Hotfix
 

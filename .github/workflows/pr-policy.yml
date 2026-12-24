@@ -10,9 +10,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  branch-policy:
-    name: branch-policy
+  route:
     runs-on: ubuntu-latest
     steps:
       - name: Enforce Gitflow route and branch naming
@@ -21,6 +24,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
           THIS_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -43,6 +47,10 @@ jobs:
               fi
               ;;
             develop)
+              if [[ "$AUTHOR" == 'dependabot[bot]' && "$HEAD_REPO" == "$THIS_REPO" && "$HEAD_REF" == dependabot/* ]]; then
+                echo "Dependency update from Dependabot."
+                exit 0
+              fi
               if [[ "$HEAD_REF" == "master" ]]; then
                 if [[ "$HEAD_REPO" != "$THIS_REPO" ]]; then
                   echo "::error::A back-merge into develop must come from this repository's master branch."
@@ -74,3 +82,52 @@ jobs:
           fi
 
           echo "Branch name and Gitflow route are valid."
+
+  checks:
+    needs: route
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: ${{ matrix.node }}
+      - name: Check PR commits
+        if: matrix.node == '24'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: pnpm exec commitlint --from "$BASE" --to "$HEAD" --git-log-args="--no-merges"
+      - name: Verify release source and plugin index
+        if: matrix.node == '24' && github.base_ref == 'master'
+        env:
+          SOURCE: ${{ github.head_ref }}
+        run: node scripts/release.mjs verify "$SOURCE"
+      - run: pnpm run build
+      - run: pnpm test
+      - name: Test release automation in an isolated repository
+        if: matrix.node == '24'
+        run: node --test tests/release.test.mjs
+      - name: Install and exercise the tarball without scripts or keyring
+        if: matrix.node == '24'
+        run: |
+          pnpm pack
+          pnpm run test:package
+      - name: Check latest compatible stable DSH
+        if: matrix.node == '24'
+        run: pnpm run test:dsh
+
+  # Keep the existing ruleset's single required status, including failed/skipped jobs.
+  branch-policy:
+    needs: [route, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.route.result }}" = success && test "${{ needs.checks.result }}" = success
