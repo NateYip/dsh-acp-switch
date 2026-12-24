@@ -1,11 +1,16 @@
 <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="acp-switch-blue" x1="8" y1="8" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#7AC2FF"/>
-      <stop offset="1" stop-color="#4A65E8"/>
+    <linearGradient id="acp-switch-blue" x1="5" y1="6" x2="29" y2="20" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6DC4FF"/>
+      <stop offset="1" stop-color="#3550E5"/>
+    </linearGradient>
+    <linearGradient id="acp-switch-teal" x1="31" y1="30" x2="7" y2="16" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4AE8AF"/>
+      <stop offset="1" stop-color="#058C9B"/>
     </linearGradient>
   </defs>
-  <rect x="6.5" y="9" width="23" height="18" rx="4.5" stroke="url(#acp-switch-blue)" stroke-width="2.4"/>
-  <path d="M11.5 14.75H22M19.5 12.25L22 14.75L19.5 17.25" stroke="url(#acp-switch-blue)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M24.5 21.25H14M16.5 18.75L14 21.25L16.5 23.75" stroke="url(#acp-switch-blue)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15.2 17.8H26.2C28.4 17.8 30.2 19.6 30.2 21.8C30.2 24 28.4 25.8 26.2 25.8H16.6L18.9 28.1C19.8 29 19.8 30.4 18.9 31.3C18 32.2 16.6 32.2 15.7 31.3L8.2 23.8C7.1 22.7 7.1 20.9 8.2 19.8L10.3 17.8H15.2Z" fill="url(#acp-switch-teal)" fill-opacity="0.88"/>
+  <path d="M20.8 18.2H9.8C7.6 18.2 5.8 16.4 5.8 14.2C5.8 12 7.6 10.2 9.8 10.2H19.4L17.1 7.9C16.2 7 16.2 5.6 17.1 4.7C18 3.8 19.4 3.8 20.3 4.7L27.8 12.2C28.9 13.3 28.9 15.1 27.8 16.2L25.7 18.2H20.8Z" fill="url(#acp-switch-blue)" fill-opacity="0.88"/>
+  <circle cx="10.2" cy="14.2" r="2.1" fill="#FFFFFF" fill-opacity="0.95"/>
+  <circle cx="25.8" cy="21.8" r="2.1" fill="#FFFFFF" fill-opacity="0.95"/>
 </svg>

@@ -1,9 +1,13 @@
 import type { NativeBridge } from './bridge.js'
 
 import type { Block, Step, StreamEvent, StreamOptions } from './dsh.js'
-import type { Publish, Answer } from '../shared/events.js'
+import type { Event, Publish, Answer } from '../shared/events.js'
 import { problem, codeOf, formatMessage } from '../shared/check.js'
 import { fromDSH } from './references.js'
+import {
+  startTurnChanges,
+  type TurnChangeTracker,
+} from '../infrastructure/workspace-changes.js'
 // A private adapter keeps the native loop responsible for recording turns,
 // streaming deltas and handling its own stop button. Never advertise these
 // session-only routes as global user-selectable models.
@@ -52,11 +56,15 @@ export async function* streamStep(
   const { row, signal, request, turn } = step
   type Chunk = Block & { message?: string | null; seq: number }
   const seenTools = new Set<string>()
+  const toolEvents: Event[] = []
   let trailing: Chunk[] = []
   let hadText = false
   let done = false
   const publish: Publish = (event, seq) => {
     const kind = event.sessionUpdate
+    if (kind === 'tool_call' || kind === 'tool_call_update') {
+      toolEvents.push(event)
+    }
     if (event.childId) {
       bridge.db.recordActivity(row.id, event, seq, { session, turn })
       return
@@ -125,9 +133,26 @@ export async function* streamStep(
   let task: Promise<Answer> | undefined
   let delivered: Answer | undefined
   let failure: unknown
+  let tracker: TurnChangeTracker | undefined
+  let changesRecorded = false
+  const recordChanges = async () => {
+    if (changesRecorded || !tracker) return
+    changesRecorded = true
+    try {
+      const changes = await tracker.finish(toolEvents)
+      if (changes?.files.length) {
+        const seq = bridge.db.append(row.id, changes)
+        bridge.db.recordActivity(row.id, changes, seq, { session, turn })
+      }
+    } catch {
+      // Never fail a turn because workspace change summarization failed.
+    }
+  }
   try {
     const input = await fromDSH(bridge.ctx, step.input, signal)
     if (!request) bridge.references.consume(session, row, input)
+    signal.throwIfAborted()
+    tracker = await startTurnChanges(row.cwd).catch(() => undefined)
     signal.throwIfAborted()
     task = bridge.service.prompt(
       row.id,
@@ -172,6 +197,7 @@ export async function* streamStep(
       yield { type: 'block-end', index, block: { type: 'text', text } }
     }
     signal.throwIfAborted()
+    await recordChanges()
     // Keep the timeline copy through the last block. Consumers may stop
     // iterating at finish rather than requesting another event.
     delivered = result
@@ -189,6 +215,8 @@ export async function* streamStep(
   } finally {
     signal.removeEventListener('abort', cancel)
     if (task && !done) cancel()
+    if (task) await recordChanges()
+    else await tracker?.dispose().catch(() => {})
     if (delivered && !signal.aborted) {
       request?.resolve(delivered)
       if (trailing.length)

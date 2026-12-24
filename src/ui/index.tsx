@@ -7,6 +7,7 @@ import type {
   ComposerProps,
   Listener,
   Props,
+  TurnTailProps,
   UiContext,
 } from './types.js'
 import type { Rpc } from '../shared/contracts.js'
@@ -29,6 +30,7 @@ import { Manage } from './components/settings.js'
 import { AgentIcon } from './components/icon.js'
 import { Picker, registerSources } from './components/references.js'
 import { Activity, Question } from './components/messages.js'
+import { TurnChangesTail } from './components/turn-changes.js'
 import { SessionUpdates } from './components/session-updates.js'
 import type { RenderApproval } from './adapters/approval.js'
 import {
@@ -157,6 +159,17 @@ export function apply(ctx: UiContext) {
           inject: (session) => ({ ...inject(session), session }),
         },
         ChatActivity,
+      ),
+    )
+    ctx.slots.inject('conversation.chat.turnTail', () =>
+      ctx.slots.register<TurnTailProps>(
+        {
+          name: 'conversation.chat.turnTail',
+          id: 'acp-switch',
+          locale: namespace,
+          inject: (session) => inject(session),
+        },
+        TurnChangesTail,
       ),
     )
   }
