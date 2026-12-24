@@ -33,6 +33,10 @@ const value = z.union([
   z.array(z.string()),
 ])
 const schemas = {
+  updates: z.union([
+    z.strictObject({ action: z.enum(['status', 'check', 'enable', 'disable']) }),
+    z.strictObject({ action: z.literal('install'), token: z.uuid() }),
+  ]),
   settings: z.strictObject({}),
   savePreferences: z.strictObject({
     next: preferenceSchema,
@@ -134,6 +138,7 @@ export type Method = keyof typeof schemas
 export type Params<K extends Method> = z.input<(typeof schemas)[K]>
 export type Payload<K extends Method> = z.output<(typeof schemas)[K]>
 export interface Results {
+  updates: import('./updates.js').UpdateState
   settings: Pick<
     Menu,
     'gateway' | 'gatewayKey' | 'gatewayName' | 'gatewayMode'

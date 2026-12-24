@@ -262,6 +262,20 @@
 .acp-ui .plus {
   color: var(--dsw-alias-state-success-primary);
 }
+.acp-update-dot {
+  display: inline-flex;
+  position: relative;
+}
+.acp-update-dot::after {
+  content: '';
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-error-primary);
+}
 .acp-modal .acp-approval {
   margin-bottom: 12px;
 }

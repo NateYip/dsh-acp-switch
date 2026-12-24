@@ -4,6 +4,7 @@ import { AcpError, check, codeOf, problem } from '../shared/check.js'
 import type { PreferenceStore } from './preferences.js'
 import { parseCall, type Payload } from '../shared/contracts.js'
 import { ZodError } from 'zod'
+import { Updates } from './updates.js'
 
 function failure(e: Error) {
   return {
@@ -23,6 +24,7 @@ export function registerRpc(
   ) => Promise<string | undefined>,
   preferences: PreferenceStore,
 ) {
+  let updates: Updates | undefined
   ctx.connection.rpc.handle(
     '/acp-switch',
     async (method, data, signal, peer) => {
@@ -32,7 +34,14 @@ export function registerRpc(
         signal.throwIfAborted()
         const call = parseCall(method, data)
         let value: unknown
-        if (call[0] === 'settings') {
+        if (call[0] === 'updates') {
+          updates ??= new Updates(
+            bridge.service.db.dir,
+            () => ctx.get?.('pluginManager'),
+            () => bridge.service.busy.size > 0,
+          )
+          value = await updates.run(call[1])
+        } else if (call[0] === 'settings') {
           const { service } = bridge
           const status = service.gatewayStatus
           value = {

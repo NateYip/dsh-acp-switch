@@ -14,6 +14,8 @@ import { channel } from '../api/channel.js'
 import { useData } from '../hooks/use-session.js'
 import { display, language, t } from '../locales/index.js'
 import { GlobalAgents } from './global-agents.js'
+import { AboutUpdates } from './about-updates.js'
+import type { Updates } from '../api/updates.js'
 
 function same(a: Preferences, b: Preferences) {
   return (Object.keys(defaults) as (keyof Preferences)[]).every(
@@ -235,7 +237,7 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
   )
 }
 
-export function PluginSettings({ ctx, rpc }: { ctx: UiContext; rpc: Rpc }) {
+export function PluginSettings({ ctx, rpc, updates }: { ctx: UiContext; rpc: Rpc; updates: Updates }) {
   const [bus] = useState(() => channel(ctx, null, rpc))
   const s = useData(bus)
   return (
@@ -261,6 +263,7 @@ export function PluginSettings({ ctx, rpc }: { ctx: UiContext; rpc: Rpc }) {
             <GlobalAgents s={s} bus={bus} />
           </fieldset>
           <PreferencesForm s={s} bus={bus} saved={s.preferences} />
+          <AboutUpdates updates={updates} disabled={!!s.pending || !!s.offline} />
         </>
       ) : (
         !s.offline && <small role="status">{t('settings.reading')}</small>

@@ -1,4 +1,5 @@
 import { channel, localizedMessage, rpcError } from './api/channel.js'
+import { createUpdates, type Updates } from './api/updates.js'
 import { display, installLocale, namespace, t } from './locales/index.js'
 import type {
   Channel,
@@ -10,7 +11,7 @@ import type {
 } from './types.js'
 import type { Rpc } from '../shared/contracts.js'
 import { useData, useTurnEvents } from './hooks/use-session.js'
-import React, { useEffect, useLayoutEffect, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import {
   Button,
   Menu,
@@ -100,6 +101,8 @@ export function apply(ctx: UiContext) {
     return result.value
   }
   const channels = new Map<string, Channel>()
+  const updates = createUpdates(rpc)
+  ctx.effect(updates.start, 'ACP update status')
   const cleanups: Listener[] = []
   const approvals = createApprovalPublisher(ctx)
   ctx.effect(() => {
@@ -131,7 +134,7 @@ export function apply(ctx: UiContext) {
         key: 'dsh-acp-switch',
         locale: namespace,
       },
-      () => <PluginSettings ctx={ctx} rpc={rpc} />,
+      () => <PluginSettings ctx={ctx} rpc={rpc} updates={updates} />,
     ),
   )
   const style = document.createElement('style')
@@ -178,7 +181,7 @@ export function apply(ctx: UiContext) {
         id: 'acp-switch',
         locale: namespace,
         order: 12,
-        inject,
+        inject: (session) => ({ ...inject(session), updates }),
       },
       Selector,
     ),
@@ -200,7 +203,8 @@ export function apply(ctx: UiContext) {
   )
 }
 
-function Selector({ bus }: { bus: Channel }) {
+function Selector({ bus, updates }: { bus: Channel; updates: Updates }) {
+  const available = useSyncExternalStore(updates.subscribe, () => !!updates.get().available)
   const s = useData(bus),
     [open, toggle] = useState(false)
   const selected = s.selected?.agent
@@ -270,7 +274,11 @@ function Selector({ bus }: { bus: Channel }) {
           {
             id: 'plugin-settings',
             label: t('plugin.title'),
-            icon: <Settings size={16} />,
+            icon: available ? (
+              <span className="acp-update-dot" role="img" aria-label={t('updates.available')} title={t('updates.available')}>
+                <Settings size={16} />
+              </span>
+            ) : <Settings size={16} />,
           },
         ]
       : []),

@@ -53,6 +53,8 @@ interface Hooks {
   'agent/disposed': { agent: Agent }
 }
 export interface Host {
+  get?(name: 'configEditor'): ReturnType<NonNullable<import('./preferences.js').PreferenceContext['get']>>
+  get?(name: 'pluginManager'): import('./updates.js').UpdateManager | undefined
   subprocess?: import('../infrastructure/acp/terminal-login.js').TerminalProvider
   llm: { registerAdapter(providers: string[], adapter: Adapter): void }
   tools: { register(tool: ReturnType<Suggestions['tool']>): void }
