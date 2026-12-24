@@ -1,6 +1,6 @@
 # 贡献与 Gitflow 规范
 
-本仓库采用经典 Gitflow 和 GitHub Rulesets。规则对仓库内的分支强制执行；`master`、`develop` 的合并审批和发布检查还需要通过 PR 完成。仓库管理员 `@NateYip` 是 `master` 保护规则中唯一的绕过主体，仅用于确需的仓库维护和紧急处理。
+本仓库采用经典 Gitflow 和 GitHub Rulesets。规则集保护长期分支和发布分支；`branch-policy` 检查在 PR 入口强制执行命名与来源约束。仓库管理员 `@NateYip` 是保护规则中唯一的绕过主体，仅用于确需的仓库维护和紧急处理。
 
 ## 长期分支
 
@@ -23,13 +23,13 @@
 
 示例：`feature/123-add-login`、`feature/login-timeout`、`release/0.8.0`、`hotfix/0.8.1`。不要把 `v` 放进分支名，不要使用 `feature/登录`、`feature/add_login`、`release/v0.8.0` 或 `bugfix/login`。
 
-GitHub 的分支命名规则使用以下正则，覆盖 `master`、`develop` 和所有短生命周期分支：
+分支命名和 `branch-policy` 检查使用以下正则，`master`、`develop` 和所有短生命周期分支都必须匹配：
 
 ```text
 ^(master|develop|feature/(?:[0-9]+-)?[a-z0-9]+(?:-[a-z0-9]+)*|release/(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)|hotfix/(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$
 ```
 
-`release/*` 和 `hotfix/*` 只能由 owner 创建。对于 fork 里的分支或 PR 的来源分支，GitHub Rulesets 无法直接套用仓库规则；`branch-policy` 检查会在 PR 上再次校验来源分支名和 Gitflow 路径。
+`release/*` 和 `hotfix/*` 只能由 owner 创建。对于仓库内分支和 fork 里的 PR 来源分支，`branch-policy` 都会校验分支名和 Gitflow 路径。GitHub 个人仓库的 Rulesets 不提供原生的分支名正则元数据规则，所以命名规范通过这个必需状态检查在合并入口强制执行，而不是在创建分支时拒绝。
 
 ## 日常开发
 
@@ -81,7 +81,8 @@ gh pr create --base develop --fill
 - `master`：必须走 PR；需要 1 个有效批准，且 `.github/CODEOWNERS` 指定的 owner 必须批准；新提交会使旧批准失效；要求所有 review 对话已解决；只允许 merge commit；禁止删除和 force-push。owner 是唯一可绕过这些规则的用户。
 - `develop`：必须走 PR，禁止删除和 force-push；`branch-policy` 检查必须通过。owner 可以在确需维护时绕过。
 - `release/*`、`hotfix/*`：只能由 owner 创建；禁止删除和 force-push；非 owner 的改动必须走 PR 并经 owner 批准。
-- 所有分支和 `v*` 标签由规则集强制名称格式。标签只能由 owner 创建或删除，且必须是有效的 `vX.Y.Z`。
+- 所有进入 `master` 或 `develop` 的 PR 必须通过 `branch-policy`，来源分支名必须符合上面的正则；`release/*` 和 `hotfix/*` 只能由 owner 创建。
+- 所有标签只能由 owner 创建、更新或删除。个人仓库的 Rulesets 也没有原生的标签名正则规则，因此 `vX.Y.Z` 格式由 owner 在发布流程中复核。
 - `branch-policy` 校验 PR 的目标与来源是否符合 Gitflow：`master` 只接收同一仓库的 `release/*` 或 `hotfix/*`；`develop` 接收 `feature/*`、同一仓库的 `release/*`/`hotfix/*`，以及用于回合并的 `master`。
 
 仓库规则可在 [Rules](https://github.com/NateYip/dsh-acp-switch/rules) 查看。规则集是服务端强制执行；本文件与 `.github/workflows/pr-policy.yml` 一起解释并补充其中的 Gitflow 约束。
