@@ -9,10 +9,13 @@ import manifest from '../package.json' with { type: 'json' }
 
 const { name, version } = manifest
 const dir = mkdtempSync(join(tmpdir(), 'acp-consumer-'))
-const target =
-  process.argv[2] === '--published'
-    ? `${name}@${version}`
-    : resolve(`${name}-${version}.tgz`)
+const file = `${name}-${version}.tgz`
+const repository = manifest.repository.url.replace(/^git\+|\.git$/g, '')
+const targets = {
+  '--published': `${name}@${version}`,
+  '--release': `${repository}/releases/download/v${version}/${file}`,
+}
+const target = targets[process.argv[2]] ?? resolve(file)
 let dispose
 try {
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ private: true }))
