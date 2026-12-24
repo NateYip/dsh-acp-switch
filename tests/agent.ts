@@ -192,6 +192,22 @@ const fixture = agent({ name: 'test' })
   })
   .onRequest('session/load', async ({ client, params: { sessionId } }) => {
     await commands(client, sessionId)
+    if (sessionId === 'titled-remote') {
+      await client.notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'session_info_update',
+          title: '旧远端标题',
+        },
+      })
+      await client.notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'session_info_update',
+          title: '远端加载标题',
+        },
+      })
+    }
     if (sessionId === 'replayed-parent') {
       await client.notify('session/update', {
         sessionId,

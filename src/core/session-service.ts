@@ -202,7 +202,7 @@ export class SessionService {
             title: p.title,
           })
           check(title?.trim(), 'error.title')
-          if (known) db.setTitle(known.id, title)
+          if (known) db.setTitle(known.id, title, true)
           return title
         }
         check(l.sc.delete, 'error.delete')
