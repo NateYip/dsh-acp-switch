@@ -28,11 +28,11 @@
       "versions": [
         {
           "version": "1.4.0",
-          "publishTimestamp": 1798109374,
+          "publishTimestamp": 1798110689,
           "source": {
             "type": "git",
             "url": "https://github.com/NateYip/dsh-acp-switch",
-            "commit": "2617976abd38e052b7940f68764f320747cc45db"
+            "commit": "e2eb10475198e4dfd04c00ea136851005baa4fa6"
           },
           "engines": {
             "dsh": "^0.3.0-rc.4 || 0.4.0-alpha.1"
