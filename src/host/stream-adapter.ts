@@ -108,7 +108,9 @@ export async function* streamStep(
         kind === 'plan' ||
         kind === 'plan_update' ||
         kind === 'compaction_update' ||
+        kind === 'compaction_summary_chunk' ||
         kind === 'session_message' ||
+        kind === 'session_message_chunk' ||
         kind === 'agent_message_chunk' ||
         kind === 'agent_thought_chunk'
       ) {
@@ -121,6 +123,8 @@ export async function* streamStep(
   }
   signal.addEventListener('abort', cancel, { once: true })
   let task: Promise<Answer> | undefined
+  let delivered: Answer | undefined
+  let failure: unknown
   try {
     const input = await fromDSH(bridge.ctx, step.input, signal)
     if (!request) bridge.references.consume(session, row, input)
@@ -136,13 +140,6 @@ export async function* streamStep(
     const result = await task
     done = true
     signal.throwIfAborted()
-    if (trailing.length) {
-      bridge.db.trimTurnActivity(
-        session,
-        turn,
-        trailing.map((part) => part.seq),
-      )
-    }
     let index = -1,
       block: Block | undefined,
       message: string | null | undefined
@@ -174,7 +171,10 @@ export async function* streamStep(
       yield { type: 'text-delta', index, text }
       yield { type: 'block-end', index, block: { type: 'text', text } }
     }
-    request?.resolve(result)
+    signal.throwIfAborted()
+    // Keep the timeline copy through the last block. Consumers may stop
+    // iterating at finish rather than requesting another event.
+    delivered = result
     yield {
       type: 'finish',
       reason: {
@@ -182,11 +182,25 @@ export async function* streamStep(
       },
     }
   } catch (e) {
-    request?.reject(e)
+    delivered = undefined
+    failure = e
     if (codeOf(e) === -32000) throw problem('error.signInAgain')
     throw e
   } finally {
     signal.removeEventListener('abort', cancel)
     if (task && !done) cancel()
+    if (delivered && !signal.aborted) {
+      request?.resolve(delivered)
+      if (trailing.length)
+        bridge.db.trimTurnActivity(
+          session,
+          turn,
+          trailing.map((part) => part.seq),
+        )
+    } else {
+      request?.reject(
+        failure ?? signal.reason ?? problem('error.gatewayIncomplete'),
+      )
+    }
   }
 }

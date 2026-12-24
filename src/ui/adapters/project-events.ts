@@ -70,7 +70,6 @@ export function project(events: StoredEvent[]) {
     compactions = new Map<string, Update<'compaction_update'>>(),
     directed = new Map<string, Update<'session_message'>>(),
     tools = new Map<string, ToolItem>(),
-    messages = new Map<string, MessageItem>(),
     terminals = new Map<string, TerminalEvent>()
   for (const e of events) {
     const type = e.sessionUpdate
@@ -140,7 +139,6 @@ export function project(events: StoredEvent[]) {
       type === 'stop' ||
       (type === 'user_message_chunk' && items.at(-1)?.sessionUpdate !== type)
     ) {
-      messages.clear()
       tools.clear()
     }
     if (type === 'tool_call' || type === 'tool_call_update') {
@@ -150,7 +148,6 @@ export function project(events: StoredEvent[]) {
         const t = { ...e }
         tools.set(e.toolCallId, t)
         items.push(t)
-        messages.clear()
       }
       continue
     }
@@ -165,17 +162,13 @@ export function project(events: StoredEvent[]) {
       type === 'agent_thought_chunk' ||
       type === 'user_message_chunk'
     ) {
-      const key = type + ' ' + e.messageId
+      // A message ID may span several visible timeline nodes. Only extend
+      // the adjacent segment; in-place updates don't insert a new node.
       const prior = items.at(-1)
-      let m = e.messageId
-        ? messages.get(key)
-        : prior && 'blocks' in prior
-          ? prior
-          : undefined
+      let m = prior && 'blocks' in prior ? prior : undefined
       if (!m || m.sessionUpdate !== type || m.messageId !== e.messageId) {
         m = { ...e, blocks: [] }
         items.push(m)
-        messages.set(key, m)
       }
       append(m.blocks, e.content)
       continue

@@ -108,6 +108,7 @@ export class TurnManager {
           delete s.collect
           delete s.publish
           delete s.onActivity
+          delete s.promptId
         }
       }
       task = work()
