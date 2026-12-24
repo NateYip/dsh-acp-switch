@@ -1,0 +1,58 @@
+name: Gitflow release
+
+on:
+  push:
+    branches: [develop, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitflow-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Preview only (release App not configured)
+        if: vars.RELEASE_APP_CLIENT_ID == ''
+        run: |
+          if [[ "$GITHUB_REF_NAME" == develop ]]; then
+            pnpm run release:preview
+            git diff --exit-code
+            echo 'To open the release PR, run `pnpm run release:pr` on develop.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'To create the tag, release and back-merge PR, run `pnpm run release:finish` on master.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open release PR or finish approved master merge
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP: ${{ steps.app.outputs.app-slug }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git config user.name "$APP[bot]"
+          git config user.email "$APP[bot]@users.noreply.github.com"
+          git config credential.https://github.com.helper '!gh auth git-credential'
+          if [[ "$GITHUB_REF_NAME" == develop ]]; then
+            pnpm run release:pr
+          else
+            pnpm run release:finish
+          fi

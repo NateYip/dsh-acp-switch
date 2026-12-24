@@ -241,7 +241,7 @@ export class NativeBridge extends SessionBinding {
       const selected = this.current(p.session)
       const live = this.ctx.agents.get(p.session)
       const cwd = live
-        ? this.ctx.workingDirectory.get(live.session)
+        ? localRoot(this.ctx, live, p.locale)
         : (p.cwd ?? selected?.cwd)
       const agent = p.agent || selected?.agent
       const pending = this.connecting.get(p.session)
@@ -254,7 +254,7 @@ export class NativeBridge extends SessionBinding {
           : null
       const state = selected && selectedLink?.sessions.get(selected.sid)
       const commandRevision = state?.commandRevision ?? null
-      const local = p.manage
+      const local = p.manage && cwd
         ? this.service.db.list(cwd).filter((c) => c.agent === agent)
         : []
       const turnVersions = this.db.turnVersions(p.session)

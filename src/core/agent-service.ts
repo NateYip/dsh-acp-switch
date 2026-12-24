@@ -4,13 +4,20 @@ import type { Storage } from '../infrastructure/storage/index.js'
 import type { TurnManager } from './turn-manager.js'
 import type { Call } from '../shared/contracts.js'
 import { check } from '../shared/check.js'
+import { defaults } from '../shared/preferences.js'
 
 export class AgentService {
   readonly links = new Map<string, Link>()
+  private idleReleaseMinutes = defaults.idleReleaseMinutes
   constructor(
     private db: Storage,
     private terminals?: TerminalProvider,
   ) {}
+  setIdleReleaseMinutes(minutes: number) {
+    if (minutes === this.idleReleaseMinutes) return
+    this.idleReleaseMinutes = minutes
+    for (const link of this.links.values()) link.idle.setMinutes(minutes)
+  }
   link(agent: string, cwd: string, create?: true): Link
   link(
     agent: string | null | undefined,
@@ -30,6 +37,7 @@ export class AgentService {
         },
         this.terminals,
       )
+      l.idle.setMinutes(this.idleReleaseMinutes)
       this.links.set(key, l)
     }
     return this.links.get(key)

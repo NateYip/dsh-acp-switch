@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import releaseIt from 'release-it'
+import semver from 'semver'
+
+const run = (cmd, ...args) =>
+  execFileSync(cmd, args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }).trim()
+const git = (...args) => run('git', ...args)
+const gh = (...args) => run('gh', ...args)
+const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
+const manifest = read('package.json')
+const index = read('docs/index.json')
+const plugin = index.plugins.find((entry) => entry.name === manifest.name)
+const { version } = manifest
+const tag = `v${version}`
+const head = git('rev-parse', 'HEAD')
+
+// release-it 19's npm plugin runs `npm version` even during a dry run.
+const preview = () => releaseIt({ ci: true, 'dry-run': true })
+
+function verify(branch) {
+  assert.ok(
+    ['release', 'hotfix'].some((type) => branch === `${type}/${version}`),
+  )
+  assert.equal(semver.valid(version), version)
+  assert.equal(semver.prerelease(version), null)
+  const entry = plugin.versions[0]
+  assert.equal(entry.version, version)
+  assert.equal(entry.engines.dsh, manifest.engines.dsh)
+  assert.equal(entry.source.type, 'git')
+  assert.equal(entry.source.url, plugin.repository.url)
+  assert.match(entry.source.commit, /^[a-f0-9]{40}$/)
+  git('merge-base', '--is-ancestor', entry.source.commit, head)
+  // The index cannot refer to its own commit. Everything else must match.
+  git(
+    'diff',
+    '--exit-code',
+    entry.source.commit,
+    head,
+    '--',
+    '.',
+    ':(exclude)docs/index.json',
+  )
+}
+
+function checkBranch(branch) {
+  assert.equal(git('status', '--porcelain'), '', 'Commit local changes first')
+  assert.equal(git('branch', '--show-current'), branch)
+  git('fetch', 'origin', '--tags')
+  assert.equal(
+    head,
+    git('rev-parse', `origin/${branch}`),
+    `Sync ${branch} first`,
+  )
+}
+
+async function prepare() {
+  checkBranch('develop')
+  const pending = gh(
+    'pr',
+    'list',
+    '--base',
+    'master',
+    '--json',
+    'url',
+    '--jq',
+    '.[].url',
+  )
+  if (pending) return console.log('Release already in review:', pending)
+  git('merge-base', '--is-ancestor', 'origin/master', head)
+  git('merge-base', '--is-ancestor', `${tag}^{commit}`, 'origin/master')
+  assert.equal(
+    JSON.parse(git('show', 'origin/master:package.json')).version,
+    version,
+    'Finish the previous release and back-merge master first',
+  )
+
+  const { version: next, changelog } = await preview()
+  if (!next) return
+  const branch = `release/${next}`
+  assert.ok(semver.gt(next, version))
+  assert.ok(!plugin.versions.some((entry) => entry.version === next))
+  assert.equal(
+    git('ls-remote', 'origin', `refs/heads/${branch}`, `refs/tags/v${next}`),
+    '',
+    'Release branch or tag already exists; inspect it before retrying',
+  )
+  git('switch', '-c', branch)
+  await releaseIt({
+    ci: true,
+    npm: { publish: false, versionArgs: ['--ignore-scripts'] },
+  })
+  assert.equal(read('package.json').version, next)
+  git('add', 'package.json', 'CHANGELOG.md')
+  git('commit', '-m', `chore(release): prepare v${next}`)
+  plugin.versions.unshift({
+    version: next,
+    publishTimestamp: Math.floor(Date.now() / 1000),
+    source: {
+      type: 'git',
+      url: plugin.repository.url,
+      commit: git('rev-parse', 'HEAD'),
+    },
+    engines: { dsh: manifest.engines.dsh },
+  })
+  writeFileSync('docs/index.json', JSON.stringify(index, null, 2) + '\n')
+  git('add', 'docs/index.json')
+  git('commit', '-m', `docs: list v${next} in plugin index`)
+  git('push', '-u', 'origin', branch)
+  git('switch', 'develop')
+  console.log(
+    gh(
+      'pr',
+      'create',
+      '--base',
+      'master',
+      '--head',
+      branch,
+      '--title',
+      `chore(release): v${next}`,
+      '--body',
+      changelog,
+    ),
+  )
+}
+
+function finish() {
+  checkBranch('master')
+  const prs = JSON.parse(
+    gh('api', `repos/{owner}/{repo}/commits/${head}/pulls`),
+  )
+  const merged = prs.find(
+    (pr) =>
+      pr.merged_at &&
+      pr.base.ref === 'master' &&
+      pr.merge_commit_sha === head &&
+      pr.head.repo?.full_name === pr.base.repo.full_name,
+  )
+  assert.ok(merged, 'Expected a merged release or hotfix PR on master')
+  verify(merged.head.ref)
+  if (!git('tag', '--list', tag)) git('tag', '-a', tag, head, '-m', tag)
+  assert.equal(
+    git('rev-parse', `${tag}^{commit}`),
+    head,
+    'Refusing to move an existing tag',
+  )
+  git('push', 'origin', `refs/tags/${tag}`)
+  const releases = JSON.parse(gh('release', 'list', '--json', 'tagName'))
+  if (!releases.some((release) => release.tagName === tag)) {
+    console.log(
+      gh(
+        'release',
+        'create',
+        tag,
+        '--verify-tag',
+        '--generate-notes',
+        '--title',
+        tag,
+      ),
+    )
+  }
+  if (git('rev-list', '--count', 'origin/develop..HEAD') !== '0') {
+    const existing = gh(
+      'pr',
+      'list',
+      '--base',
+      'develop',
+      '--head',
+      'master',
+      '--json',
+      'url',
+      '--jq',
+      '.[].url',
+    )
+    console.log(
+      existing ||
+        gh(
+          'pr',
+          'create',
+          '--base',
+          'develop',
+          '--head',
+          'master',
+          '--title',
+          `chore(release): back-merge ${tag}`,
+          '--body',
+          merged.html_url,
+        ),
+    )
+  }
+}
+
+switch (process.argv[2]) {
+  case 'preview':
+    await preview()
+    break
+  case 'prepare':
+    await prepare()
+    break
+  case 'verify':
+    verify(process.argv[3])
+    break
+  case 'finish':
+    finish()
+    break
+  default:
+    throw new Error('Expected preview, prepare, verify or finish')
+}

@@ -63,6 +63,9 @@ export class Service {
   get links() {
     return this.agents.links
   }
+  setIdleReleaseMinutes(minutes: number) {
+    this.agents.setIdleReleaseMinutes(minutes)
+  }
   async call<K extends ServiceMethod>(
     method: K,
     p: Params<K>,
