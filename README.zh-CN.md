@@ -20,7 +20,7 @@
 
 | 方式 | 操作 |
 | --- | --- |
-| npm 公共仓库（发布后） | `dsh plugin --profile <profile> add dsh-acp-switch`，或在**插件 → 添加插件**里填包名。通过 pnpm 发布的包包含预构建产物 |
+| [npm 公共仓库](https://www.npmjs.com/package/dsh-acp-switch) | `dsh plugin --profile <profile> add dsh-acp-switch`，或在**插件 → 添加插件**里填包名。通过 pnpm 发布的包包含预构建产物 |
 | 本地目录 | `dsh plugin --profile web add ./`，或在**插件 → 添加插件**里选目录 |
 | Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`（pnpm 11 需先放行构建脚本，再由 `prepare` 构建 `dist/`） |
 | 插件索引 | 在**发现 → 添加索引源**里填 `https://nateyip.github.io/dsh-acp-switch/index.json`，索引来自 [docs/index.json](docs/index.json) |
