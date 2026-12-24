@@ -12,8 +12,10 @@ import { check } from '../shared/check.js'
 import { formSchema } from './form.js'
 
 type Response = RequestPermissionResponse | CreateElicitationResponse
+type LocalFlags = { outsideRoot?: boolean; sensitiveTarget?: boolean }
 interface Pending {
   item: Question
+  flags?: LocalFlags
   validate?: ReturnType<typeof formSchema>['validate']
   finish: (value: Response) => void
 }
@@ -22,6 +24,9 @@ export class Interactions {
   urls = new Map<string, string | undefined>()
   items() {
     return [...this.pending.values()].map((p) => p.item)
+  }
+  flagsOf(id: string): LocalFlags | undefined {
+    return this.pending.get(id)?.flags
   }
   ask(
     kind: 'permission',
@@ -32,6 +37,7 @@ export class Interactions {
     kind: 'local',
     params: LocalRequest,
     signal?: AbortSignal,
+    flags?: LocalFlags,
   ): Promise<CreateElicitationResponse>
   ask(
     kind: 'elicitation',
@@ -39,9 +45,9 @@ export class Interactions {
     signal?: AbortSignal,
   ): Promise<CreateElicitationResponse>
   ask(
-    ...[kind, p, signal]:
+    ...[kind, p, signal, flags]:
       | ['permission', RequestPermissionRequest, AbortSignal?]
-      | ['local', LocalRequest, AbortSignal?]
+      | ['local', LocalRequest, AbortSignal?, LocalFlags?]
       | ['elicitation', CreateElicitationRequest, AbortSignal?]
   ): Promise<Response> {
     const id = randomUUID()
@@ -52,6 +58,10 @@ export class Interactions {
       const sessionId =
         'sessionId' in p && typeof p.sessionId === 'string'
           ? p.sessionId
+          : undefined
+      const toolCallId =
+        'toolCallId' in p && typeof p.toolCallId === 'string'
+          ? p.toolCallId
           : undefined
       if (CreateElicitationRequest.isUrl(p)) {
         let url: URL
@@ -74,14 +84,19 @@ export class Interactions {
         )
           throw RequestError.invalidParams()
         this.urls.set(p.elicitationId, sessionId)
-        item = { id, kind, params: { ...p, sessionId } }
+        item = { id, kind, params: { ...p, sessionId, toolCallId } }
       } else if (CreateElicitationRequest.isForm(p)) {
         const result = formSchema(p.requestedSchema)
         validate = result.validate
         item = {
           id,
           kind,
-          params: { ...p, sessionId, requestedSchema: result.form },
+          params: {
+            ...p,
+            sessionId,
+            toolCallId,
+            requestedSchema: result.form,
+          },
         }
       } else throw RequestError.invalidParams()
     }
@@ -92,7 +107,7 @@ export class Interactions {
         this.pending.delete(id)
         resolve(v)
       }
-      this.pending.set(id, { item, validate, finish })
+      this.pending.set(id, { item, flags, validate, finish })
       if (signal?.aborted) cancel()
       else signal?.addEventListener('abort', cancel, { once: true })
     })

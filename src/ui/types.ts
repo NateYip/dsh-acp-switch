@@ -5,7 +5,7 @@ import type { Method, Params, Results, RpcResult } from '../shared/contracts.js'
 import type { Menu, Chat, FileItem } from '../shared/events.js'
 import type { Catalog, Selection } from '../shared/model-options.js'
 
-export type View = 'browse' | 'manage' | 'manual' | 'edit' | 'files'
+export type View = 'browse' | 'manage' | 'manual' | 'edit'
 export type FormDefaults = Partial<AgentInput> & { query?: string }
 export type State = Partial<Menu> &
   Pick<Menu, 'agents' | 'questions'> & {

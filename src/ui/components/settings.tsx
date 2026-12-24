@@ -158,16 +158,29 @@ function Auth({ a, bus, s }: Props & { a: Agent }) {
     >
       <summary>{t('settings.auth')}</summary>
       {s.auth && (
-        <small>
-          {status[s.auth.state] || t('settings.unknownAuth')}{' '}
-          {s.auth.accounts
-            ?.filter((a) => a.active)
-            .map((a) => a.label)
-            .join(' · ')}
-        </small>
+        <div className="acp-stack">
+          <small>{status[s.auth.state] || t('settings.unknownAuth')}</small>
+          {s.auth.accounts?.map((account, i) => {
+            const detail = [
+              account.label,
+              account.name,
+              account.email,
+              account.organization,
+              account.description,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            return (
+              <small key={account.label || i}>
+                {account.active ? '* ' : ''}
+                {detail}
+              </small>
+            )
+          })}
+        </div>
       )}
       {methods.map((m) =>
-        'type' in m ? (
+        'type' in m && m.type === 'terminal' ? (
           <LoginAction key={m.id} s={s} a={a} bus={bus} method={m} />
         ) : (
           <div key={m.id} className="acp-line">
@@ -579,7 +592,10 @@ export function Manage({ s, bus }: Props) {
               ? t('settings.working')
               : s.info
                 ? t('settings.connected', {
-                    name: s.info.agentInfo?.name || a.name,
+                    name:
+                      s.info.agentInfo?.title ||
+                      s.info.agentInfo?.name ||
+                      a.name,
                     version: s.info.protocolVersion,
                   })
                 : t('settings.disconnected')}

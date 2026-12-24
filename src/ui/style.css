@@ -83,6 +83,10 @@
 }
 .acp-ui button.acp-path {
   height: auto;
+  width: fit-content;
+  align-self: flex-start;
+  justify-self: start;
+  justify-content: flex-start;
   text-align: left;
   padding: 4px;
   white-space: normal;
@@ -431,6 +435,43 @@
   flex-direction: column;
   gap: 6px;
   padding: 6px 0 4px 22px;
+}
+.acp-tool-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.acp-tool-section > pre {
+  margin: 0;
+}
+.acp-tool-label {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--acp-muted);
+}
+.acp-tool-kv {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--acp-panel);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  font:
+    12px/18px ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+.acp-tool-kv dt {
+  color: var(--acp-muted);
+  margin: 0;
+}
+.acp-tool-kv dd {
+  color: var(--dsw-alias-label-primary);
+  margin: 0;
+  word-break: break-word;
 }
 .acp-tool-status {
   margin-left: 6px;

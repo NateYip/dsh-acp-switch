@@ -80,10 +80,13 @@ export type Child = {
   description?: string | null
   state?: string
   reason?: string
+  error?: { code: number; message: string }
   cancelKey?: string
   cancelling?: boolean
   cwd?: string | null
   additionalDirectories?: string[] | null
+  effectiveAdditionalDirectories?: string[]
+  mode?: string | null
   config?: string[]
   booleanConfig?: Record<number, { name: string; value: boolean }>
 }
@@ -170,7 +173,11 @@ export type Question = { id: string } & (
   | { kind: 'local'; params: LocalRequest }
   | {
       kind: 'elicitation'
-      params: { message: string; sessionId?: string | null } & (
+      params: {
+        message: string
+        sessionId?: string | null
+        toolCallId?: string | null
+      } & (
         | { mode: 'url'; url: string; elicitationId: string }
         | { mode: 'form'; requestedSchema: Form }
       )
@@ -180,6 +187,8 @@ export type VisibleQuestion = Question & {
   agent: string
   cwd: string
   child?: string
+  outsideRoot?: boolean
+  sensitiveTarget?: boolean
 }
 export type GatewayMode = 'environment' | 'off' | 'local'
 export type Menu = {

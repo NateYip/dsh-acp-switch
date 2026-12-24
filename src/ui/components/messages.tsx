@@ -10,8 +10,11 @@ import type { Params } from '../../shared/contracts.js'
 import type { Channel, OpenFile } from '../types.js'
 import { followsFiles, usePreference } from '../hooks/use-session.js'
 import {
+  flatToolEntries,
+  isRedundantPathInput,
   project,
   transcripts,
+  visibleLocations,
   type ToolItem,
 } from '../adapters/project-events.js'
 import { CommandOutput, Difference, FileRead, Terminal } from './tool-blocks.js'
@@ -51,6 +54,11 @@ const reasons = new Map([
   ['cancelled', 'message.cancelled'],
   ['error', 'message.executionFailed'],
 ] as const)
+const priorities = new Map([
+  ['high', 'message.priorityHigh'],
+  ['medium', 'message.priorityMedium'],
+  ['low', 'message.priorityLow'],
+] as const)
 function translated(
   map: ReadonlyMap<string, Parameters<typeof t>[0]>,
   value: string,
@@ -60,6 +68,8 @@ function translated(
 }
 const status = (value: string) => translated(statuses, value)
 const reason = (value: string) => translated(reasons, value)
+const priority = (value?: string | null) =>
+  value ? translated(priorities, value) || value : null
 
 function Block({
   b,
@@ -82,27 +92,43 @@ function Block({
     )
   if (
     b.type === 'image' &&
+    b.data &&
     /^image\/(png|jpeg|webp|gif|avif)$/i.test(b.mimeType)
   )
     return (
-      <img
-        alt={b.name || t('message.image')}
-        src={'data:' + b.mimeType + ';base64,' + b.data}
-      />
+      <>
+        <img
+          alt={b.name || t('message.image')}
+          src={'data:' + b.mimeType + ';base64,' + b.data}
+        />
+        {b.uri && <small>{b.uri}</small>}
+      </>
     )
-  if (b.type === 'audio' && /^audio\/[\w.+-]+$/i.test(b.mimeType))
+  if (b.type === 'image' && b.uri) return <small>{b.uri}</small>
+  if (b.type === 'audio' && b.data && /^audio\/[\w.+-]+$/i.test(b.mimeType))
     return <audio controls src={'data:' + b.mimeType + ';base64,' + b.data} />
   const r = b.type === 'resource' ? b.resource : b
+  const title = 'title' in b && b.title ? b.title : undefined
+  const description =
+    'description' in b && b.description ? b.description : undefined
+  const size = 'size' in b && typeof b.size === 'number' ? b.size : undefined
   return (
     <details>
       <summary>
-        {b.name || r.uri || b.type}
+        {title || b.name || r.uri || b.type}
         {b.start
           ? ' · L' + b.start + '–' + (b.end || t('message.lastLine'))
           : ''}
       </summary>
       <small>
-        {r.uri} {r.mimeType}
+        {[
+          r.uri,
+          r.mimeType,
+          size != null ? `${size} B` : undefined,
+          description,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </small>
       {'text' in r && r.text && (
         <FileRead text={r.text} path={b.name || r.uri} line={b.start} />
@@ -176,16 +202,42 @@ function Thought({
   )
 }
 
+function ToolPayload({ label, value }: { label: string; value: unknown }) {
+  const rows = flatToolEntries(value)
+  return (
+    <div className="acp-tool-section">
+      <small className="acp-tool-label">{label}</small>
+      {rows ? (
+        <dl className="acp-tool-kv">
+          {rows.map(([k, v]) => (
+            <React.Fragment key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      ) : (
+        <pre>{JSON.stringify(value, null, 2)}</pre>
+      )}
+    </div>
+  )
+}
+
 function Tool({
   item: tool,
   terminals,
   live,
   open,
+  sessionLabels,
 }: {
   live: boolean
   item: ToolItem
   terminals: Map<string, TerminalEvent>
   open: (path: string, line?: number | null) => void
+  sessionLabels?: ReadonlyMap<
+    string,
+    { title?: string | null; parent?: string; state?: string }
+  >
 }) {
   const [expanded, setExpanded] = useState(false)
   const textOutput = (text: string, key: number | string) => {
@@ -211,10 +263,14 @@ function Tool({
   const pending =
     !tool.status || tool.status === 'in_progress' || tool.status === 'pending'
   const running = live && pending
-  const showRawInput = hasPayload(tool.rawInput)
+  const locations = visibleLocations(tool.locations, tool.content)
+  const showRawInput =
+    hasPayload(tool.rawInput) &&
+    !isRedundantPathInput(tool.rawInput, tool.locations)
   const showRawOutput = hasPayload(tool.rawOutput)
   const hasDetails = !!(
-    tool.locations?.length ||
+    (tool.name && tool.name !== tool.title) ||
+    locations.length ||
     showRawInput ||
     tool.content?.length ||
     showRawOutput
@@ -231,7 +287,7 @@ function Tool({
     <DisclosureRow
       className="acp-tool"
       icon={toolIcon(tool.kind)}
-      title={tool.title || tool.kind || t('message.tool')}
+      title={tool.title || tool.name || tool.kind || t('message.tool')}
       open={expanded}
       expandable={hasDetails}
       onToggle={() => setExpanded((v) => !v)}
@@ -243,7 +299,8 @@ function Tool({
     >
       {hasDetails && (
         <div className="acp-tool-body">
-          {tool.locations?.map((l, i) => (
+          {tool.name && tool.name !== tool.title && <small>{tool.name}</small>}
+          {locations.map((l, i) => (
             <Button
               size="sm"
               type="button"
@@ -256,7 +313,7 @@ function Tool({
             </Button>
           ))}
           {showRawInput && (
-            <pre>{JSON.stringify(tool.rawInput, null, 2)}</pre>
+            <ToolPayload label={t('message.input')} value={tool.rawInput} />
           )}
           {tool.content?.map((c, i) =>
             c.type === 'content' ? (
@@ -266,7 +323,7 @@ function Tool({
                 <Block b={c.content} key={i} />
               )
             ) : c.type === 'diff' ? (
-              <div key={i}>
+              <div key={i} className="acp-tool-section">
                 <Button
                   size="sm"
                   className="acp-path"
@@ -282,7 +339,9 @@ function Tool({
                 />
               </div>
             ) : c.type === 'session' ? (
-              <small key={i}>{c.sessionId}</small>
+              <small key={i}>
+                {sessionLabels?.get(c.sessionId)?.title || c.sessionId}
+              </small>
             ) : (
               <Terminal
                 live={live}
@@ -298,7 +357,7 @@ function Tool({
             (tool.kind === 'read' || tool.kind === 'execute') ? (
               textOutput(tool.rawOutput, 'output')
             ) : (
-              <pre>{JSON.stringify(tool.rawOutput, null, 2)}</pre>
+              <ToolPayload label={t('message.output')} value={tool.rawOutput} />
             ))}
         </div>
       )}
@@ -320,7 +379,7 @@ export function Activity(props: ActivityProps) {
   )
   return (
     <>
-      <Transcript {...props} events={root} />
+      <Transcript {...props} events={root} sessionLabels={labels} />
       {showChildren &&
         [...children].map(([id, events]) => {
           const node = labels.get(id)
@@ -342,6 +401,7 @@ export function Activity(props: ActivityProps) {
                 live={!!current}
                 events={events}
                 subject={id}
+                sessionLabels={labels}
               />
             </details>
           )
@@ -357,7 +417,14 @@ export function Transcript({
   history = false,
   live = false,
   openFile,
-}: ActivityProps & { subject?: string }) {
+  sessionLabels,
+}: ActivityProps & {
+  subject?: string
+  sessionLabels?: ReadonlyMap<
+    string,
+    { title?: string | null; parent?: string; state?: string }
+  >
+}) {
   const follow = usePreference(bus, 'follow')
   const showUsage = usePreference(bus, 'showUsage')
   const last = useRef<string | undefined>(undefined)
@@ -416,6 +483,7 @@ export function Transcript({
                 item={e}
                 terminals={terminals}
                 open={open}
+                sessionLabels={sessionLabels}
               />
             )
           case 'plan_update':
@@ -444,7 +512,13 @@ export function Transcript({
                   <ol>
                     {e.plan.entries.map((entry, i) => (
                       <li key={i}>
-                        {status(entry.status) ?? entry.status} · {entry.content}
+                        {[
+                          status(entry.status) ?? entry.status,
+                          priority(entry.priority),
+                          entry.content,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </li>
                     ))}
                   </ol>
@@ -458,11 +532,15 @@ export function Transcript({
                   {t('message.session')} ·{' '}
                   {e.senderSessionId === subject && subject
                     ? t('message.current')
-                    : (e.senderSessionId ?? t('message.source'))}{' '}
+                    : (sessionLabels?.get(e.senderSessionId ?? '')?.title ||
+                        e.senderSessionId ||
+                        t('message.source'))}{' '}
                   →{' '}
                   {e.recipientSessionId === subject && subject
                     ? t('message.current')
-                    : (e.recipientSessionId ?? t('message.target'))}
+                    : (sessionLabels?.get(e.recipientSessionId ?? '')?.title ||
+                        e.recipientSessionId ||
+                        t('message.target'))}
                 </small>
                 {e.content?.map((b, i) => (
                   <Block b={b} key={i} />
@@ -492,7 +570,13 @@ export function Transcript({
               <ol key={e.seq}>
                 {e.entries.map((x, i) => (
                   <li key={i}>
-                    {status(x.status) || x.status} · {x.content}
+                    {[
+                      status(x.status) || x.status,
+                      priority(x.priority),
+                      x.content,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </li>
                 ))}
               </ol>
@@ -598,13 +682,18 @@ function stripTicks(text?: string | null) {
 
 function questionSummary(q: VisibleQuestion) {
   if (q.kind === 'permission') {
-    const command = stripTicks(q.params.toolCall.title)
-    const detail = (q.params.toolCall.content ?? [])
+    const tc = q.params.toolCall
+    const command = stripTicks(tc.title) || tc.name || tc.kind || ''
+    const locations = (tc.locations ?? [])
+      .map((l) => l.path + (l.line ? ':' + l.line : ''))
+      .join(', ')
+    const text = (tc.content ?? [])
       .map((c) =>
         c.type === 'content' && c.content.type === 'text' ? c.content.text : '',
       )
       .filter(Boolean)
       .join(' · ')
+    const detail = [tc.kind, locations, text].filter(Boolean).join(' · ')
     return { command, detail }
   }
   if (q.kind === 'local') {
@@ -613,7 +702,18 @@ function questionSummary(q: VisibleQuestion) {
       'path' in p
         ? `${p.method} ${p.path}`
         : `${p.command}${p.args?.length ? ' ' + p.args.join(' ') : ''}`
-    return { command, detail: '' }
+    const detail =
+      'path' in p
+        ? ''
+        : [
+            p.cwd,
+            p.env?.length
+              ? p.env.map((e) => `${e.name}=${e.value}`).join(' ')
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+    return { command, detail }
   }
   return { command: '', detail: 'message' in q.params ? q.params.message : '' }
 }
@@ -635,8 +735,14 @@ export function Question({
   const [submitting, setSubmitting] = useState(false)
   const actions = cardActions(q, (answer) => respond(answer, true))
   const { command, detail } = questionSummary(q)
+  const warnings = [
+    q.outsideRoot ? t('message.outsideRoot') : '',
+    q.sensitiveTarget ? t('message.sensitiveTarget') : '',
+  ].filter(Boolean)
   const scope = [q.agent, q.child, q.cwd].filter(Boolean).join(' · ')
-  const nativeDescription = [command, detail, scope].filter(Boolean).join('\n')
+  const nativeDescription = [command, detail, ...warnings, scope]
+    .filter(Boolean)
+    .join('\n')
   const nativeCard =
     actions && renderFactorySlot
       ? renderFactorySlot(
@@ -732,6 +838,14 @@ export function Question({
           {command && <code className="acp-card-cmd">{command}</code>}
           {detail && q.kind !== 'elicitation' && (
             <p className="acp-card-desc">{detail}</p>
+          )}
+          {warnings.map((w, i) => (
+            <strong key={i} className="acp-error">
+              {w}
+            </strong>
+          ))}
+          {'toolCallId' in p && p.toolCallId && (
+            <small>{t('message.toolCallRef', { id: p.toolCallId })}</small>
           )}
           <small>
             {q.child && t('message.child') + ' · ' + q.child + ' · '}

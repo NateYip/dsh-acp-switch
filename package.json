@@ -1,6 +1,6 @@
 {
   "name": "dsh-acp-switch",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "type": "module",
   "description": "在 DeepSeek Harness 中连接和切换本机 ACP Agent",
   "engines": {
