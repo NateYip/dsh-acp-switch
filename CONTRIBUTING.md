@@ -1,19 +1,19 @@
 # 贡献与 Gitflow 规范
 
-本仓库采用经典 Gitflow 和 GitHub Rulesets。规则集保护长期分支和发布分支；`branch-policy` 检查在 PR 入口强制执行命名与来源约束。仓库管理员 `@NateYip` 是保护规则中唯一的绕过主体，仅用于确需的仓库维护和紧急处理。
+本仓库采用 Gitflow 和 GitHub Rulesets。`branch-policy` 检查在 PR 入口强制执行命名、来源约束和 CI。个人维护模式下无需他人审批，owner 可在检查通过后合并自己的 PR。
 
 ## 长期分支
 
 | 分支 | 用途 | 写入方式 |
 | --- | --- | --- |
-| `master` | 已发布的稳定代码，默认分支 | 只能通过 `release/*` 或 `hotfix/*` 的 PR 合入；由 owner 审批并使用 merge commit 合并 |
+| `master` | 已发布的稳定代码，默认分支 | 只能通过 `release/*` 或 `hotfix/*` 的 PR 合入；由 owner 使用 merge commit 合并 |
 | `develop` | 日常集成分支 | 通过 `feature/*` 的 PR 合入；发布和 hotfix 完成后回合并到此分支 |
 
-`master`、`develop` 禁止删除和强制推送。除 owner 绕过外，不得直接提交到这两个分支。
+`master`、`develop` 禁止删除和强制推送。不要直接提交到这两个分支。
 
 ## 分支命名
 
-名称只能使用小写 ASCII 字母、数字、`-` 和 `/`，不要使用空格、中文、下划线或大写字母。一个分支只做一件事，合并后删除短生命周期分支。
+分支名使用小写 ASCII 字母、数字、`-` 和 `/`，版本号用 `.` 分隔。一个分支只做一件事，合并后删除功能分支，保留受保护的发布和 hotfix 分支。
 
 | 类型 | 命名格式 | 从哪来 | 合到哪 |
 | --- | --- | --- | --- |
@@ -69,12 +69,12 @@ PR 只在 Linux 跑 Node 22/24。`branch-policy` 汇总分支规则、commitlint
 
 1. 在同步好的 `develop` 上执行 `git fetch origin --tags`、`pnpm install --frozen-lockfile` 和 `pnpm run release:preview`，查看 release-it 推导的版本和变更说明。发布前核对本地化、Registry 快照、图标与迁移说明。需要更新时先通过功能 PR 合入。
 2. `pnpm run release:pr` 从干净的 `develop` 创建 `release/<version>`，生成版本和 `CHANGELOG.md`，再以独立提交更新 `docs/index.json`，使索引指向内容相同的前一个提交。自动推送并通过 `gh` 创建 PR。已有待审发布则只显示链接，不覆盖或追加变更。若推送后创建 PR 失败，检查远端分支后用 `gh pr create --base master --head release/<version> --fill` 恢复。
-3. 确认变更、升级说明和检查结果，取得 CODEOWNER 审批后使用 `gh pr merge <PR> --merge`。GitHub 不允许自审；只有一个 owner 时，宜由下述 GitHub App 创建发布 PR，owner 审批并合并。脚本不绕过保护。
+3. 确认变更、升级说明和检查结果，解决所有评审对话后由 owner 使用 `gh pr merge <PR> --merge`。无需另一个人审批或使用 `--admin`。如需修正已推送的发布分支，从该分支切出同仓 `feature/*`，提交修正后再单独提交索引 SHA 更新，通过 PR 合回原发布分支。
 4. 切到 `master` 并 `git pull --ff-only`，安装锁定依赖后执行 `pnpm run release:finish`。校验合入的 PR、索引源码与 master 后，创建 annotated tag、GitHub Release 和 `master → develop` 回合并 PR。不会移动已有标签。等检查通过后用 `gh` 合并回合并 PR，确保下次能从最新标签计算版本。
 
 ### 可选：启用云端 Gitflow
 
-未配置时，`gitflow.yml` 在 `develop` 推送后只预览，在 `master` 上提示手动收尾。自动化需要给本仓库安装专用 GitHub App，授予 Contents、Pull requests 读写权限，并在发布分支和标签创建规则中允许该 App（不要放宽 `master` 审批）。设置 Actions secret `RELEASE_APP_PRIVATE_KEY` 和变量 `RELEASE_APP_CLIENT_ID` 后，`develop` 推送自动执行 `release:pr`，`master` 合入自动执行 `release:finish`。普通 `GITHUB_TOKEN` 不用于创建 PR 或标签。
+未配置时，`gitflow.yml` 在 `develop` 推送后只预览，在 `master` 上提示手动收尾。自动化需要给本仓库安装专用 GitHub App，授予 Contents、Pull requests 读写权限，并在发布分支和标签创建规则中允许该 App（不要放宽 `master` 更新权限或 PR 门禁）。设置 Actions secret `RELEASE_APP_PRIVATE_KEY` 和变量 `RELEASE_APP_CLIENT_ID` 后，`develop` 推送自动执行 `release:pr`，`master` 合入自动执行 `release:finish`。普通 `GITHUB_TOKEN` 不用于创建 PR 或标签。
 
 ### 使用 pnpm 发布到 npm 公共仓库
 
@@ -97,13 +97,13 @@ pnpm run test:package --published
 
 ## Hotfix
 
-生产紧急问题从 `master` 创建 `hotfix/<patch-version>`，只包含必要修复；按 Release 规范的 PR、审批、merge commit、`v<version>` 标签和 GitHub Release 流程发布，然后回合并到 `develop` 并删除 hotfix 分支。不要通过移动已有标签或直接改写 `master` 历史来回滚。
+生产紧急问题从 `master` 创建 `hotfix/<patch-version>`，只包含必要修复；按 Release 规范的 PR、CI、merge commit、`v<version>` 标签和 GitHub Release 流程发布，然后回合并到 `develop`。不要通过移动已有标签或直接改写 `master` 历史来回滚。
 
 ## 合并权限与检查
 
-- `master`：必须走 PR；需要 1 个有效批准，且 `.github/CODEOWNERS` 指定的 owner 必须批准；新提交会使旧批准失效；要求所有 review 对话已解决；只允许 merge commit；禁止删除和 force-push。规则集还启用了 Restrict updates，只有 owner 能更新 `master`；其他人的 PR 即使已获批准，也由 owner 执行最终合并。owner 是唯一可绕过这些规则的用户。
+- `master`：独立的 Restrict updates 规则仅允许 owner 合并。发布 PR 与 CI 规则没有绕过主体，要求 `branch-policy` 通过、评审对话已解决、使用 merge commit，禁止删除和 force-push。`CODEOWNERS` 用于请求评审，不强制审批。
 - `develop`：必须走 PR，禁止删除和 force-push；`branch-policy` 检查必须通过。owner 可以在确需维护时绕过。
-- `release/*`、`hotfix/*`：只能由 owner 创建；禁止删除和 force-push；非 owner 的改动必须走 PR 并经 owner 批准。
+- `release/*`、`hotfix/*`：只能由 owner 创建；更新必须走同仓 `feature/*` 的 PR，与 `master` 共享必需检查、禁止删除和强推的规则。
 - 所有进入 `master` 或 `develop` 的 PR 必须通过 `branch-policy`，来源分支名必须符合上面的正则；`release/*` 和 `hotfix/*` 只能由 owner 创建。
 - 所有标签只能由 owner 创建、更新或删除。个人仓库的 Rulesets 也没有原生的标签名正则规则，因此 `vX.Y.Z` 格式由 owner 在发布流程中复核。
 - `branch-policy` 校验 PR 的目标与来源是否符合 Gitflow：`master` 只接收同一仓库的 `release/*` 或 `hotfix/*`；`develop` 接收 `feature/*`、同一仓库的 `release/*`/`hotfix/*`，以及用于回合并的 `master`。
