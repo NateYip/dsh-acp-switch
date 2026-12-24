@@ -85,7 +85,7 @@ export const zh = {
   'settings.busy': '本轮结束后即可切换。也可以先保存配置。',
   'settings.retry': '重试',
   'settings.searchHint': '搜索 Agent 名称或命令',
-  'settings.env': '环境变量、MCP 与附加目录',
+  'settings.env': '环境变量、MCP、附加目录与系统提示词',
   'settings.allowTools': '允许请求本机文件和终端操作',
   'settings.approval': '每次操作都需要单独批准',
   'settings.scanning': '正在检测本机命令…',
@@ -217,7 +217,8 @@ export const en = {
     'You can switch after this turn ends or save the settings now.',
   'settings.retry': 'Retry',
   'settings.searchHint': 'Search by agent name or command',
-  'settings.env': 'Environment variables, MCP and additional directories',
+  'settings.env':
+    'Environment variables, MCP, additional directories and system prompt',
   'settings.allowTools':
     'Allow requests for local file and terminal operations',
   'settings.approval': 'Each operation requires separate approval.',

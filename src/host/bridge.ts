@@ -251,7 +251,12 @@ export class NativeBridge extends SessionBinding {
         noticeKey: link?.noticeKey,
         notices: state?.notices ?? [],
         children:
-          selected && state ? selectedLink?.children.list(selected.sid) : [],
+          selected && state
+            ? selectedLink?.children.list(
+                selected.sid,
+                selectedLink.agent.additionalDirectories,
+              )
+            : [],
         chats: p.manage ? local : undefined,
         gateway: this.service.gateway,
         gatewayKey: this.service.gatewayStatus.key,

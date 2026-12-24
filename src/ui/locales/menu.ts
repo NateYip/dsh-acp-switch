@@ -2,7 +2,6 @@ export const zh = {
   'menu.modelFallback':
     '无法接入当前 DSH 的模型菜单，请在「会话与登录」中切换模型。',
   'menu.native': 'DSH 原生',
-  'menu.files': '添加文件或音频',
   'menu.add': '添加 Agent',
   'menu.manage': '会话与登录',
   'menu.manual': '手动添加',
@@ -22,7 +21,6 @@ export const en = {
   'menu.modelFallback':
     'The DSH model menu is unavailable. Switch models in Sessions and sign-in.',
   'menu.native': 'DSH native',
-  'menu.files': 'Add files or audio',
   'menu.add': 'Add agent',
   'menu.manage': 'Sessions and sign-in',
   'menu.manual': 'Add manually',

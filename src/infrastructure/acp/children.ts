@@ -18,8 +18,16 @@ export class Children {
   root(id: string) {
     return this.get(id)?.root ?? id
   }
-  list(root: string) {
-    return [...this.nodes.values()].filter((c) => c.root === root)
+  list(root: string, fallbackAdditional: string[] = []) {
+    return [...this.nodes.values()]
+      .filter((c) => c.root === root)
+      .map((c) => ({
+        ...c,
+        effectiveAdditionalDirectories: this.additionalDirectories(
+          c.id,
+          fallbackAdditional,
+        ),
+      }))
   }
   cwd(id: string, fallback: string) {
     let child = this.get(id)
@@ -28,6 +36,20 @@ export class Children {
       child = this.get(child.parent)
     }
     return fallback
+  }
+  additionalDirectories(id: string, fallback: string[]) {
+    let child = this.get(id)
+    while (child) {
+      if (child.additionalDirectories != null) return child.additionalDirectories
+      child = this.get(child.parent)
+    }
+    return fallback
+  }
+  roots(id: string, fallbackCwd: string, fallbackAdditional: string[]) {
+    return [
+      this.cwd(id, fallbackCwd),
+      ...this.additionalDirectories(id, fallbackAdditional),
+    ]
   }
   patch(parent: string, change: SubagentUpdate, history: boolean) {
     const id = change.sessionId
@@ -60,6 +82,18 @@ export class Children {
         child.reason =
           state?.state === 'idle' && typeof state.stopReason === 'string'
             ? state.stopReason
+            : undefined
+        const err =
+          state?.state === 'idle' &&
+          state.stopReason === 'error' &&
+          'error' in state &&
+          state.error &&
+          typeof state.error === 'object'
+            ? (state.error as { code?: unknown; message?: unknown })
+            : null
+        child.error =
+          typeof err?.code === 'number' && typeof err.message === 'string'
+            ? { code: err.code, message: err.message }
             : undefined
         if (child.state !== 'running' && child.state !== 'requires_action') {
           child.cancelling = false

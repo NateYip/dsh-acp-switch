@@ -2,7 +2,7 @@ import type { Storage } from '../infrastructure/storage/index.js'
 import type { Call, Results } from '../shared/contracts.js'
 import type { AgentService } from './agent-service.js'
 import type { TurnManager } from './turn-manager.js'
-import { check } from '../shared/check.js'
+import { check, codeOf } from '../shared/check.js'
 import { resolve, isAbsolute } from 'node:path'
 export type SessionMethod =
   | 'state'
@@ -161,7 +161,9 @@ export class SessionService {
       case 'login':
         check(
           l.info.authMethods?.some(
-            (m) => m.id === p.methodId && !('type' in m),
+            (m) =>
+              m.id === p.methodId &&
+              (!('type' in m) || (m as { type?: string }).type === 'agent'),
           ),
           'error.authMethod',
         )
@@ -206,7 +208,9 @@ export class SessionService {
         check(l.sc.delete, 'error.delete')
         check(!known || !busy.has(known.id), 'error.stop')
         await l.end(sid)
-        await l.request('session/delete', { sessionId: sid })
+        await l.request('session/delete', { sessionId: sid }).catch((e) => {
+          if (codeOf(e) !== -32002) throw e
+        })
         if (known) db.remove(known.id)
       }
     }

@@ -1,6 +1,6 @@
-import { isAbsolute } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { spawn } from 'node:child_process'
-import { readFile, writeFile, stat } from 'node:fs/promises'
+import { readFile, realpath, writeFile, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import {
   RequestError,
@@ -10,9 +10,38 @@ import {
 } from '@agentclientprotocol/sdk'
 import type { Link } from './link.js'
 import type { LocalRequest } from '../../shared/events.js'
-import { check } from '../../shared/check.js'
+import { check, codeOf } from '../../shared/check.js'
 import { TerminalOutput } from './terminal-output.js'
 import { formatCommand } from '../../shared/command.js'
+
+const SENSITIVE_WRITE =
+  /(?:^|[\\/])(?:\.git[\\/](?:hooks(?:[\\/]|$)|config$)|\.(?:vscode|cursor|claude|codex|dsh)(?:[\\/]|$)|\.mcp\.json$|mcp\.json$|agents\.json$)/i
+
+async function resolveNearest(target: string): Promise<string> {
+  const parts: string[] = []
+  let current = resolve(target)
+  for (;;) {
+    try {
+      const base = await realpath(current)
+      return parts.length ? join(base, ...parts.reverse()) : base
+    } catch {
+      const parent = dirname(current)
+      if (parent === current) return resolve(target)
+      parts.push(current.slice(parent.length).replace(/^[\\/]+/, ''))
+      current = parent
+    }
+  }
+}
+
+async function withinRoots(target: string, roots: string[]): Promise<boolean> {
+  const resolved = await resolveNearest(target)
+  for (const root of roots) {
+    const base = await realpath(root).catch(() => resolve(root))
+    const prefix = base.endsWith(sep) ? base : base + sep
+    if (resolved === base || resolved.startsWith(prefix)) return true
+  }
+  return false
+}
 
 interface Terminal {
   sid: string
@@ -29,7 +58,7 @@ export class LocalTools {
   constructor(
     private link: Pick<
       Link,
-      'cwd' | 'children' | 'accepts' | 'questions' | 'update' | 'touch'
+      'cwd' | 'agent' | 'children' | 'accepts' | 'questions' | 'update' | 'touch'
     >,
   ) {}
   private async approve(p: LocalRequest, signal: AbortSignal) {
@@ -38,30 +67,55 @@ export class LocalTools {
       ('path' in p ? !isAbsolute(p.path) : p.cwd && !isAbsolute(p.cwd))
     )
       throw RequestError.invalidParams()
+    if (signal.aborted) throw RequestError.requestCancelled()
+    const target = 'path' in p ? p.path : p.cwd || this.link.cwd
+    const roots = this.link.children.roots(
+      p.sessionId,
+      this.link.cwd,
+      this.link.agent?.additionalDirectories ?? [],
+    )
+    const outsideRoot = !(await withinRoots(target, roots))
+    const sensitiveTarget =
+      p.method === 'fs/write_text_file' &&
+      'path' in p &&
+      SENSITIVE_WRITE.test(p.path)
     this.link.touch(p.sessionId)
     const result = await this.link.questions
-      .ask('local', p, signal)
+      .ask('local', p, signal, { outsideRoot, sensitiveTarget })
       .finally(() => this.link.touch(p.sessionId))
+    if (signal.aborted) throw RequestError.requestCancelled()
     check(
-      result.action === 'accept' &&
-        !signal.aborted &&
-        this.link.accepts(p.sessionId),
+      result.action === 'accept' && this.link.accepts(p.sessionId),
       'error.notApproved',
     )
   }
   private terminal(p: { sessionId: string; terminalId: string }) {
+    if (!this.link.accepts(p.sessionId)) throw RequestError.invalidParams()
     const t = this.terminals.get(p.terminalId)
-    if (!t || t.sid !== p.sessionId || !this.link.accepts(t.sid))
-      throw RequestError.invalidParams()
+    if (!t || t.sid !== p.sessionId)
+      throw RequestError.resourceNotFound(p.terminalId)
     return t
   }
   register(app: ClientApp) {
     app
       .onRequest('fs/read_text_file', async ({ method, params: p, signal }) => {
         await this.approve({ ...p, method }, signal)
-        const s = await stat(p.path)
+        let s
+        try {
+          s = await stat(p.path)
+        } catch (e) {
+          if (codeOf(e) === 'ENOENT') throw RequestError.resourceNotFound(p.path)
+          throw e
+        }
         check(s.isFile() && s.size <= 1024 ** 2, 'error.fileSize')
-        const lines = (await readFile(p.path, 'utf8')).split('\n'),
+        let raw: string
+        try {
+          raw = await readFile(p.path, 'utf8')
+        } catch (e) {
+          if (codeOf(e) === 'ENOENT') throw RequestError.resourceNotFound(p.path)
+          throw e
+        }
+        const lines = raw.split('\n'),
           start = (p.line ?? 1) - 1
         return {
           content: lines
@@ -85,10 +139,24 @@ export class LocalTools {
         const t = this.terminal(params)
         return { ...t.output.snapshot(), exitStatus: t.exit }
       })
-      .onRequest(
-        'terminal/wait_for_exit',
-        ({ params }) => this.terminal(params).done,
-      )
+      .onRequest('terminal/wait_for_exit', ({ params, signal }) => {
+        const t = this.terminal(params)
+        if (signal.aborted) throw RequestError.requestCancelled()
+        return new Promise<TerminalExitStatus>((resolve, reject) => {
+          const onAbort = () => reject(RequestError.requestCancelled())
+          signal.addEventListener('abort', onAbort, { once: true })
+          t.done.then(
+            (status) => {
+              signal.removeEventListener('abort', onAbort)
+              resolve(status)
+            },
+            (err) => {
+              signal.removeEventListener('abort', onAbort)
+              reject(err)
+            },
+          )
+        })
+      })
       .onRequest('terminal/kill', ({ params }) => this.terminal(params).stop())
       .onRequest('terminal/release', ({ params }) =>
         this.release(params.terminalId, this.terminal(params)),

@@ -23,12 +23,11 @@ import {
   IconPlusOutlineRegular as Plus,
   IconSettingsOutlineRegular as Settings,
   IconCloseOutlineRegular as Close,
-  IconPaperclipOutlineRegular as Paperclip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Browse, Manual } from './components/browse.js'
 import { Manage } from './components/settings.js'
 import { AgentIcon } from './components/icon.js'
-import { Picker, registerSources } from './components/references.js'
+import { registerSources } from './components/references.js'
 import { Activity, Question } from './components/messages.js'
 import { TurnChangesTail } from './components/turn-changes.js'
 import { SessionUpdates } from './components/session-updates.js'
@@ -263,15 +262,6 @@ function Selector({ bus, updates }: { bus: Channel; updates: Updates }) {
         disabled: s.busy,
       })),
     { id: 'line', type: 'separator' },
-    ...(selected
-      ? [
-          {
-            id: 'files',
-            label: t('menu.files'),
-            icon: <Paperclip size={16} />,
-          },
-        ]
-      : []),
     { id: 'browse', label: t('menu.add'), icon: <Plus size={16} /> },
     ...(s.agents.length
       ? [
@@ -344,7 +334,7 @@ function Selector({ bus, updates }: { bus: Channel; updates: Updates }) {
               s.agents.find((a) => a.id === preferred)?.id ||
               s.agents[0]?.id,
           )
-        else if (id === 'browse' || id === 'files') bus.show(id)
+        else if (id === 'browse') bus.show(id)
         else if (id !== (selected || 'native') || (selected && !s.config))
           void bus.run('bind', { agent: id === 'native' ? '' : id })
       }}
@@ -456,7 +446,6 @@ function Dock({
     manage: t('menu.manage'),
     manual: t('menu.manual'),
     edit: t('menu.edit'),
-    files: t('menu.files'),
   }
   return (
     <Modal
@@ -471,8 +460,6 @@ function Dock({
       <div className="acp-body" key={s.page}>
         {s.page === 'browse' ? (
           <Browse bus={bus} s={s} />
-        ) : s.page === 'files' ? (
-          <Picker bus={bus} s={s} />
         ) : s.page === 'manage' ? (
           <Manage bus={bus} s={s} />
         ) : (

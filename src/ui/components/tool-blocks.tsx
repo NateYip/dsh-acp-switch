@@ -6,6 +6,7 @@ import {
   TerminalBlock,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TerminalEvent } from '../../shared/events.js'
+import { sanitizeTerminalText } from '../adapters/project-events.js'
 const expand = (n: number) =>
   n === 1 ? t('message.expandOne') : t('message.expand', { n })
 const labels = () => ({
@@ -86,7 +87,7 @@ export function Terminal({
       <TerminalBlock
         command={terminal.command ?? id}
         cwd={terminal.cwd}
-        output={terminal.output}
+        output={sanitizeTerminalText(terminal.output)}
         running={live && !terminal.exitStatus}
         runStateDot={live || !!terminal.exitStatus}
         exitCode={terminal.exitStatus?.exitCode}
@@ -107,7 +108,7 @@ export function CommandOutput({
   return (
     <TerminalBlock
       command={title}
-      output={output}
+      output={sanitizeTerminalText(output)}
       runStateDot={false}
       labels={labels()}
     />
