@@ -29,11 +29,12 @@ test('local auto checks are opt-in, serialized and persisted; local links are ne
   const file = dir()
   const get = () =>
     ({
-      listBundles: () => [{ name, source: 'link:/local', version: '0.7.0' }],
+      listBundles: async () => [{ name, source: 'link:/local', version: '0.7.0' }],
     }) as unknown as UpdateManager
-  const calls = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json(manifest),
-  )
+  const calls = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert(url.endsWith('/master/package.json'))
+    return Response.json(manifest)
+  })
   const u = new Updates(file, get, () => false)
   assert.equal((await u.run({ action: 'status' })).auto, false)
   assert.equal(calls.mock.callCount(), 0)
@@ -54,7 +55,7 @@ test('Git install requires pinned origin, idle state and one-use confirmation', 
   let busy = true,
     limited = true
   const manager: UpdateManager = {
-    listBundles: () => [
+    listBundles: async () => [
       {
         name,
         source: 'github:NateYip/dsh-acp-switch',
@@ -74,11 +75,14 @@ test('Git install requires pinned origin, idle state and one-use confirmation', 
       return { step: 'install', result: { application: 'restart-required' } }
     },
   }
-  t.mock.method(globalThis, 'fetch', async (url: string) =>
-    url.includes('api.github')
-      ? new Response(sha, { status: limited ? 403 : 200 })
-      : Response.json(manifest),
-  )
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.includes('api.github')) {
+      assert(url.endsWith('/commits/master'))
+      return new Response(sha, { status: limited ? 403 : 200 })
+    }
+    assert(url.endsWith(`/${limited ? 'master' : sha}/package.json`))
+    return Response.json(manifest)
+  })
   const u = new Updates(
     dir(),
     () => manager,
@@ -98,7 +102,7 @@ test('Git install requires pinned origin, idle state and one-use confirmation', 
 test('registry filters incompatible releases and surfaces lookup failures', async () => {
   let offline = false
   const manager: UpdateManager = {
-    listBundles: () => [{ name, update: 'registry', version: '0.7.0' }],
+    listBundles: async () => [{ name, update: 'registry', version: '0.7.0' }],
     async listVersions() {
       if (offline) throw Error()
       return {
