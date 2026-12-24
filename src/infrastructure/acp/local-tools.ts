@@ -58,9 +58,21 @@ export class LocalTools {
   constructor(
     private link: Pick<
       Link,
-      'cwd' | 'agent' | 'children' | 'accepts' | 'questions' | 'update' | 'touch'
+      | 'cwd'
+      | 'agent'
+      | 'children'
+      | 'accepts'
+      | 'questions'
+      | 'update'
+      | 'touch'
+      | 'idle'
     >,
   ) {}
+  hasActive() {
+    for (const terminal of this.terminals.values())
+      if (!terminal.exit) return true
+    return false
+  }
   private async approve(p: LocalRequest, signal: AbortSignal) {
     if (
       !this.link.accepts(p.sessionId) ||
@@ -94,69 +106,87 @@ export class LocalTools {
     const t = this.terminals.get(p.terminalId)
     if (!t || t.sid !== p.sessionId)
       throw RequestError.resourceNotFound(p.terminalId)
+    this.link.idle.touch()
     return t
   }
   register(app: ClientApp) {
+    // Include filesystem checks before approval and I/O after the answer.
+    const tracked =
+      <P, R>(handler: (params: P) => Promise<R>) =>
+      (params: P) =>
+        this.link.idle.run(() => handler(params))
     app
-      .onRequest('fs/read_text_file', async ({ method, params: p, signal }) => {
-        await this.approve({ ...p, method }, signal)
-        let s
-        try {
-          s = await stat(p.path)
-        } catch (e) {
-          if (codeOf(e) === 'ENOENT') throw RequestError.resourceNotFound(p.path)
-          throw e
-        }
-        check(s.isFile() && s.size <= 1024 ** 2, 'error.fileSize')
-        let raw: string
-        try {
-          raw = await readFile(p.path, 'utf8')
-        } catch (e) {
-          if (codeOf(e) === 'ENOENT') throw RequestError.resourceNotFound(p.path)
-          throw e
-        }
-        const lines = raw.split('\n'),
-          start = (p.line ?? 1) - 1
-        return {
-          content: lines
-            .slice(start, p.limit == null ? undefined : start + p.limit)
-            .join('\n'),
-        }
-      })
+      .onRequest(
+        'fs/read_text_file',
+        tracked(async ({ method, params: p, signal }) => {
+          await this.approve({ ...p, method }, signal)
+          let s
+          try {
+            s = await stat(p.path)
+          } catch (e) {
+            if (codeOf(e) === 'ENOENT')
+              throw RequestError.resourceNotFound(p.path)
+            throw e
+          }
+          check(s.isFile() && s.size <= 1024 ** 2, 'error.fileSize')
+          let raw: string
+          try {
+            raw = await readFile(p.path, 'utf8')
+          } catch (e) {
+            if (codeOf(e) === 'ENOENT')
+              throw RequestError.resourceNotFound(p.path)
+            throw e
+          }
+          const lines = raw.split('\n'),
+            start = (p.line ?? 1) - 1
+          return {
+            content: lines
+              .slice(start, p.limit == null ? undefined : start + p.limit)
+              .join('\n'),
+          }
+        }),
+      )
       .onRequest(
         'fs/write_text_file',
-        async ({ method, params: p, signal }) => {
+        tracked(async ({ method, params: p, signal }) => {
           await this.approve({ ...p, method }, signal)
           await writeFile(p.path, p.content)
-        },
+        }),
       )
-      .onRequest('terminal/create', async ({ method, params: p, signal }) => {
-        const cwd = p.cwd ?? this.link.children.cwd(p.sessionId, this.link.cwd)
-        await this.approve({ ...p, cwd, method }, signal)
-        return this.start({ ...p, cwd })
-      })
+      .onRequest(
+        'terminal/create',
+        tracked(async ({ method, params: p, signal }) => {
+          const cwd =
+            p.cwd ?? this.link.children.cwd(p.sessionId, this.link.cwd)
+          await this.approve({ ...p, cwd, method }, signal)
+          return this.start({ ...p, cwd })
+        }),
+      )
       .onRequest('terminal/output', ({ params }) => {
         const t = this.terminal(params)
         return { ...t.output.snapshot(), exitStatus: t.exit }
       })
-      .onRequest('terminal/wait_for_exit', ({ params, signal }) => {
-        const t = this.terminal(params)
-        if (signal.aborted) throw RequestError.requestCancelled()
-        return new Promise<TerminalExitStatus>((resolve, reject) => {
-          const onAbort = () => reject(RequestError.requestCancelled())
-          signal.addEventListener('abort', onAbort, { once: true })
-          t.done.then(
-            (status) => {
-              signal.removeEventListener('abort', onAbort)
-              resolve(status)
-            },
-            (err) => {
-              signal.removeEventListener('abort', onAbort)
-              reject(err)
-            },
-          )
-        })
-      })
+      .onRequest(
+        'terminal/wait_for_exit',
+        tracked(({ params, signal }) => {
+          const t = this.terminal(params)
+          if (signal.aborted) throw RequestError.requestCancelled()
+          return new Promise<TerminalExitStatus>((resolve, reject) => {
+            const onAbort = () => reject(RequestError.requestCancelled())
+            signal.addEventListener('abort', onAbort, { once: true })
+            t.done.then(
+              (status) => {
+                signal.removeEventListener('abort', onAbort)
+                resolve(status)
+              },
+              (err) => {
+                signal.removeEventListener('abort', onAbort)
+                reject(err)
+              },
+            )
+          })
+        }),
+      )
       .onRequest('terminal/kill', ({ params }) => this.terminal(params).stop())
       .onRequest('terminal/release', ({ params }) =>
         this.release(params.terminalId, this.terminal(params)),
@@ -234,6 +264,7 @@ export class LocalTools {
       })
     this.terminals.delete(id)
     t.stop()
+    this.link.idle.touch()
   }
   close(sid?: string) {
     for (const [id, t] of this.terminals)

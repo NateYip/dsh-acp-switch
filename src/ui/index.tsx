@@ -47,22 +47,12 @@ import {
   selectAcpQuestion,
 } from './adapters/composer-approval.js'
 import { attachModels } from './adapters/model-directory.js'
+import { uiService } from './adapters/services.js'
 import css from './style.css'
 import globalCss from './global-agents.css'
 import { PluginSettings } from './components/plugin-settings.js'
 
-export const inject = [
-  'slots',
-  'locale',
-  'connection',
-  'sessions',
-  'conversation',
-  'uiConversation',
-  'uiSession',
-  'inputTriggers',
-  'sidebarRight',
-  'modelDirectories',
-]
+export const inject = ['slots', 'locale', 'connection']
 
 function ChatActivity({ bus, node, openFile }: ChatNodeProps) {
   const { turn, closed } = node.data
@@ -155,14 +145,6 @@ export function apply(ctx: UiContext) {
   }, 'ACP live activity')
   const updates = createUpdates(rpc)
   ctx.effect(updates.start, 'ACP update status')
-  const cleanups: Listener[] = []
-  const approvals = createApprovalPublisher(ctx)
-  ctx.effect(() => {
-    return () => {
-      for (const stop of cleanups.splice(0)) stop()
-      approvals.dispose()
-    }
-  }, 'ACP approvals')
   ctx.effect(
     () =>
       installLocale(ctx.locale, () =>
@@ -170,16 +152,6 @@ export function apply(ctx: UiContext) {
       ),
     'ACP translations',
   )
-  function inject(session: string) {
-    if (!channels.has(session)) {
-      const bus = channel(ctx, session, rpc, streamId)
-      if (streamClosed) bus.update({ streamClosed })
-      channels.set(session, bus)
-      cleanups.push(approvals.track(session, bus))
-    }
-    return { bus: channels.get(session)! }
-  }
-  registerSources(ctx, (id) => inject(id).bus)
   ctx.slots.inject('plugins.bundle.config', () =>
     ctx.slots.register(
       {
@@ -196,9 +168,47 @@ export function apply(ctx: UiContext) {
     document.head.append(style)
     return () => style.remove()
   }, 'ACP styles')
-  if (ctx.uiConversation) {
+  // Settings stay usable when the conversation plugin is absent or reloading.
+  ctx.inject(['sessions', 'conversation'], (scope) => {
+    mountConversation(scope, updates, channels, (session) => {
+      const bus = channel(scope, session, rpc, streamId)
+      if (streamClosed) bus.update({ streamClosed })
+      return bus
+    })
+  })
+}
+
+function mountConversation(
+  ctx: UiContext,
+  updates: Updates,
+  channels: Map<string, Channel>,
+  createChannel: (session: string) => Channel,
+) {
+  const cleanups: Listener[] = []
+  const approvals = createApprovalPublisher(ctx)
+  ctx.effect(() => {
+    return () => {
+      for (const stop of cleanups.splice(0)) stop()
+      approvals.dispose()
+      channels.clear()
+    }
+  }, 'ACP approvals')
+  function inject(session: string) {
+    if (!channels.has(session)) {
+      const bus = createChannel(session)
+      channels.set(session, bus)
+      cleanups.push(approvals.track(session, bus))
+    }
+    return { bus: channels.get(session)! }
+  }
+  ctx.inject(['inputTriggers'], (scope) => {
+    if (typeof scope.inputTriggers.registerSource === 'function')
+      registerSources(scope, (id) => inject(id).bus)
+  })
+  const conversation = uiService(ctx, 'uiConversation')
+  if (typeof conversation?.events?.register === 'function') {
     ctx.effect(
-      () => ctx.uiConversation!.events.register(acpActivityDefinition),
+      () => conversation.events.register(acpActivityDefinition),
       'ACP chat activity node',
     )
     ctx.slots.inject('conversation.chat.node', () =>

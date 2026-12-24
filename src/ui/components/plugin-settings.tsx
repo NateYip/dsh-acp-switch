@@ -7,7 +7,11 @@ import {
   writeClipboard,
   IconChevronDownOutlineRegular as Down,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { defaults, type Preferences } from '../../shared/preferences.js'
+import {
+  defaults,
+  maxIdleMinutes,
+  type Preferences,
+} from '../../shared/preferences.js'
 import type { Rpc } from '../../shared/contracts.js'
 import type { Props, UiContext } from '../types.js'
 import { channel } from '../api/channel.js'
@@ -47,6 +51,10 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
   )
   const managed = s.gatewayMode === 'environment'
   const running = s.gatewayMode === 'local'
+  const validIdle =
+    Number.isInteger(next.idleReleaseMinutes) &&
+    next.idleReleaseMinutes >= 0 &&
+    next.idleReleaseMinutes <= maxIdleMinutes
   const valid =
     Number.isInteger(next.gatewayPort) &&
     next.gatewayPort >= 1024 &&
@@ -111,6 +119,27 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
             />
           </div>
         ))}
+        <label>
+          {t('plugin.idle')}
+          <Input
+            type="number"
+            min={0}
+            max={maxIdleMinutes}
+            step={1}
+            disabled={busy}
+            value={
+              Number.isNaN(next.idleReleaseMinutes)
+                ? ''
+                : next.idleReleaseMinutes
+            }
+            onChange={(e) =>
+              update({ idleReleaseMinutes: e.currentTarget.valueAsNumber })
+            }
+          />
+        </label>
+        <small className={validIdle ? '' : 'acp-error'}>
+          {t(validIdle ? 'plugin.idleHint' : 'plugin.idleInvalid')}
+        </small>
         {!managed && (
           <>
             <label>
@@ -166,7 +195,7 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
           <Button
             size="sm"
             variant="primary"
-            disabled={busy || !edit || !valid || !choice || stale}
+            disabled={busy || !edit || !valid || !validIdle || !choice || stale}
             onClick={() =>
               bus.run('savePreferences', { previous, next }, () => {
                 setEdit(null)

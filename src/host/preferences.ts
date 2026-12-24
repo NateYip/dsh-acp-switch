@@ -2,6 +2,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { check } from '../shared/check.js'
 import {
   defaults,
+  maxIdleMinutes,
   preferenceSchema,
   type Preferences,
 } from '../shared/preferences.js'
@@ -15,6 +16,12 @@ export const Config = Schema.object({
   follow: Schema.boolean().default(defaults.follow).volatile(),
   showChildren: Schema.boolean().default(defaults.showChildren).volatile(),
   showUsage: Schema.boolean().default(defaults.showUsage).volatile(),
+  idleReleaseMinutes: Schema.number()
+    .step(1)
+    .min(0)
+    .max(maxIdleMinutes)
+    .default(defaults.idleReleaseMinutes)
+    .volatile(),
   gatewayPort: Schema.number()
     .step(1)
     .min(1024)
@@ -46,6 +53,7 @@ function snapshot(config: ReturnType<typeof Config>): Preferences {
     follow: config.follow.get(),
     showChildren: config.showChildren.get(),
     showUsage: config.showUsage.get(),
+    idleReleaseMinutes: config.idleReleaseMinutes.get(),
     gatewayPort: config.gatewayPort.get(),
   }
 }

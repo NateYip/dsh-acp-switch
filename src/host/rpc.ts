@@ -59,6 +59,7 @@ export function registerRpc(
           const { next, previous } = call[1]
           if (next.defaultAgent) bridge.db.agent(next.defaultAgent)
           await preferences.save(next, previous)
+          bridge.service.setIdleReleaseMinutes(next.idleReleaseMinutes)
         } else if (call[0] === 'gateway') {
           value = await control(call[1].action)
         } else {
@@ -100,6 +101,8 @@ export function registerRpc(
         return { ok: true, value: JSON.parse(JSON.stringify(value ?? null)) }
       } catch (e) {
         const code = codeOf(e)
+        if (code === 'acp/keychainUnavailable')
+          return failure(problem('error.keychainUnavailable'))
         if (method === 'secret') return failure(problem('error.keychain'))
         if (method === 'loginIO')
           return failure(problem('error.terminalUnavailable'))

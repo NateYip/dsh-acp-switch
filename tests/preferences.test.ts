@@ -10,6 +10,22 @@ test('DSH supplies live preference fields and the same defaults as the RPC bound
   for (const key of Object.keys(defaults)) {
     assert.equal(Config.dict![key].meta.volatile, true, key)
   }
+  assert.equal(config.idleReleaseMinutes.get(), 15)
+  for (const idleReleaseMinutes of [0, 1, 1440]) {
+    assert.equal(
+      Config({ idleReleaseMinutes }).idleReleaseMinutes.get(),
+      idleReleaseMinutes,
+    )
+    assert(
+      preferenceSchema.safeParse({ ...defaults, idleReleaseMinutes }).success,
+    )
+  }
+  for (const idleReleaseMinutes of [-1, 1441, 1.5]) {
+    assert.throws(() => Config({ idleReleaseMinutes }))
+    assert(
+      !preferenceSchema.safeParse({ ...defaults, idleReleaseMinutes }).success,
+    )
+  }
   for (const gatewayPort of [1024, 65535]) {
     assert.equal(Config({ gatewayPort }).gatewayPort.get(), gatewayPort)
     assert(preferenceSchema.safeParse({ ...defaults, gatewayPort }).success)
@@ -43,13 +59,19 @@ test('save preserves unrelated fields and rejects a stale snapshot inside the ed
     },
     config,
   )
-  const next = { ...defaults, defaultAgent: 'agent', gatewayPort: 39101 }
+  const next = {
+    ...defaults,
+    defaultAgent: 'agent',
+    gatewayPort: 39101,
+    idleReleaseMinutes: 0,
+  }
   await prefs.save(next, defaults)
   assert.deepEqual(
     { ...raw },
     {
       future: 123,
       defaultAgent: 'agent',
+      idleReleaseMinutes: 0,
       gatewayPort: 39101,
     },
   )

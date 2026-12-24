@@ -7,7 +7,7 @@ await build({
   platform: 'node',
   target: 'node22.15',
   outfile: 'dist/index.js',
-  external: Object.keys(pkg.dependencies),
+  external: Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies }),
 })
 await build({
   entryPoints: ['src/ui/index.tsx'],

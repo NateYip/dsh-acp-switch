@@ -17,6 +17,7 @@ import { AcpError, type MessageKey } from '../../shared/check.js'
 import { zh } from '../../shared/errors.js'
 import { language, t } from '../locales/index.js'
 import { openFile } from '../adapters/open-file.js'
+import { sessionCwd, uiService } from '../adapters/services.js'
 
 export function localizedMessage(e: unknown) {
   if (e instanceof AcpError) return t(e.key, e.params)
@@ -106,7 +107,7 @@ export function channel(
           session,
           streamId: id,
           locale: language() === 'zh' ? 'zh' : 'en',
-          cwd: ctx.sessions.list.getSnapshot().byId[session]?.cwd,
+          cwd: sessionCwd(ctx.sessions, session),
           agent: state.managed,
           manage: state.manage,
           commandRevision: state.commandRevision,
@@ -148,6 +149,7 @@ export function channel(
         gatewayKey: undefined,
         gatewayName: undefined,
         terminalLoginKey: undefined,
+        cwd: undefined,
         selected: null,
         chats: [],
         ...result.data,
@@ -330,15 +332,22 @@ export function channel(
     },
     show,
     close,
-    directory: () => ctx.modelDirectories.directoryFor(session),
+    directory: () => {
+      const directory = uiService(ctx, 'modelDirectories')?.directoryFor?.(
+        session,
+      )
+      if (!directory) throw Error(t('session.menuUnavailable'))
+      return directory
+    },
     watchCommands(listener) {
       commandListeners.add(listener)
       return () => commandListeners.delete(listener)
     },
-    serializeReference: (actx, ref, signal) =>
-      ctx.inputTriggers
-        .sessionOf(actx)
-        .serializeReference(ref.source, ref.ref, signal),
+    serializeReference: async (actx, ref, signal) => {
+      const input = uiService(ctx, 'inputTriggers')?.sessionOf?.(actx)
+      if (!input?.serializeReference) throw Error(t('session.staleAttachment'))
+      return input.serializeReference(ref.source, ref.ref, signal)
+    },
     request: (method, ...args) => {
       if (global && method !== 'discover')
         return Promise.reject(new AcpError('error.unknownOperation'))
@@ -357,7 +366,11 @@ export function channel(
         })
       return rpc(method, params)
     },
-    input: () => ctx.conversation.input.for(ctx.sessions.binding(session).ctx),
+    input: () => {
+      const binding = ctx.sessions.binding(session)
+      if (!binding) throw Error(t('session.staleCommand'))
+      return ctx.conversation.input.for(binding.ctx)
+    },
     openFile: (path, line) => openFile(ctx, session, path, line),
     subscribe: (f) => {
       listeners.add(f)

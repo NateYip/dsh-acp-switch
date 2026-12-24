@@ -8,6 +8,9 @@ import { Service } from '../src/core/service.js'
 import { prepare, complete } from '../src/core/content.js'
 import { Interactions } from '../src/core/interaction.js'
 import { apply } from '../src/host/index.js'
+import { NativeBridge } from '../src/host/bridge.js'
+import { registerRpc } from '../src/host/rpc.js'
+import { defaults } from '../src/shared/preferences.js'
 import type { SignalHandler } from '../src/host/dsh.js'
 import type { Input } from '../src/shared/events.js'
 import type { Params } from '../src/shared/contracts.js'
@@ -211,6 +214,44 @@ test('keyring priority and config exclusions using an isolated fake keyring', as
   )
   await s.db.setSecret(a, 'ACP_TEST', '')
   assert.equal((await s.db.environment(a)).ACP_TEST, 'base')
+})
+test('missing keyring leaves non-secret agents usable and fails closed for saved secrets', async (t) => {
+  const { a, s, cwd } = await fixture(t, { env: { ACP_TEST: 'base' } })
+  const config = () => readFileSync(join(cwd, 'agents.json'), 'utf8')
+  const original = config()
+  const unavailable = { code: 'acp/keychainUnavailable' }
+  s.db.entry = async () => {
+    throw Error('native binding missing')
+  }
+  assert.equal((await s.db.environment(a)).ACP_TEST, 'base')
+  await assert.rejects(s.db.setSecret(a, 'ACP_TEST', 'marker'), unavailable)
+  assert.equal(config(), original)
+  a.secrets.push('ACP_TEST')
+  await assert.rejects(s.db.environment(a), unavailable)
+  await assert.rejects(s.db.setSecret(a, 'ACP_TEST', ''), unavailable)
+  assert.deepEqual(a.secrets, ['ACP_TEST'])
+  assert.equal(config(), original)
+
+  let handle!: SignalHandler
+  const host = fakeHost({
+    on() {},
+    llm: { registerAdapter() {} },
+    connection: { rpc: { handle: (_, h) => (handle = h) } },
+  })
+  const bridge = new NativeBridge(host, s)
+  t.after(registerRpc(host, bridge, async () => undefined, {
+    get: () => defaults,
+    async save() {},
+  }))
+  const result = await handle(
+    'secret',
+    { agent: a.id, name: 'ACP_TEST', value: 'marker' },
+    AbortSignal.timeout(1000),
+    { principal: { kind: 'owner' } },
+  )
+  assert(!result.ok)
+  assert.equal(result.error.code, unavailable.code)
+  assert.doesNotMatch(JSON.stringify(result), /marker|native binding missing/)
 })
 test('untrusted DSH peer denied before reading state', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'acp-host-'))

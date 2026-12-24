@@ -35,6 +35,7 @@ export class TurnManager {
     const turn: Turn = { requestId, publish }
     this.busy.set(id, turn)
     let timer: NodeJS.Timeout | undefined,
+      releaseLink: (() => void) | undefined,
       task: Promise<Answer> | undefined,
       settled = false
     const idleTimeout = Promise.withResolvers<never>()
@@ -58,6 +59,9 @@ export class TurnManager {
     try {
       const work = async () => {
         turn.link = this.getLink(row.agent, row.cwd)
+        // Include attachment preparation and cancellation grace, even when
+        // there is no ACP request in flight yet.
+        releaseLink = turn.link.idle?.hold()
         const l = await turn.link.ready
         arm()
         const { prompt, event } = await prepare(
@@ -134,6 +138,7 @@ export class TurnManager {
       settled = true
       clearTimeout(timer)
       const release = () => {
+        releaseLink?.()
         if (this.busy.get(id) !== turn) return
         this.busy.delete(id)
         // A stopped native stream can finish before ACP acknowledges cancel.

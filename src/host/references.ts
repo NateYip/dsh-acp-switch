@@ -74,11 +74,16 @@ export async function fromDSH(
       }
       const ref = block.attachment
       check(ref, 'error.content')
+      const attachments = ctx.get?.('attachments')
       const name = ref.name || 'image',
         token = '@[' + name + ' · ' + randomUUID() + ']'
       if (block.type === 'image') {
         check(ref.bytes <= limits.image, 'error.imageSize')
-        const { data } = await ctx.attachments.readImage(ref, signal)
+        check(
+          typeof attachments?.readImage === 'function',
+          'error.dshAttachment',
+        )
+        const { data } = await attachments.readImage(ref, signal)
         refs.push({
           token,
           name,
@@ -87,7 +92,7 @@ export async function fromDSH(
           data: Buffer.from(data).toString('base64'),
         })
       } else if (block.type === 'file') {
-        const path = ctx.attachments.fileHostPath(ref)
+        const path = attachments?.fileHostPath?.(ref)
         check(path, 'error.noLocalPath')
         refs.push({ token, ...fileRef(path, name) })
       } else throw problem('error.dshAttachment')

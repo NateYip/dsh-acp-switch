@@ -1,4 +1,4 @@
-import { check, codeOf } from '../../shared/check.js'
+import { check, codeOf, problem } from '../../shared/check.js'
 import { config, key, savedAgent, type Agent } from '../../shared/schemas.js'
 import { z } from 'zod'
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
@@ -87,14 +87,33 @@ export class AgentStore {
     return a
   }
   async entry(a: Agent, name: string): Promise<Credential> {
-    check(key.safeParse(name).success, 'error.envName')
-    const { AsyncEntry } = await import('@napi-rs/keyring')
+    // Optional native module: plain agents must work even on platforms
+    // without a prebuilt keychain binding.
+    const moduleName = '@napi-rs/keyring'
+    const {
+      AsyncEntry,
+    }: {
+      AsyncEntry: new (service: string, account: string) => Credential
+    } = await import(moduleName)
     return new AsyncEntry('dsh-acp-switch', a.id + ':' + name)
   }
+  private async withCredential<T>(
+    a: Agent,
+    name: string,
+    use: (entry: Credential) => T | Promise<T>,
+  ): Promise<T> {
+    check(key.safeParse(name).success, 'error.envName')
+    try {
+      return await use(await this.entry(a, name))
+    } catch {
+      // Do not expose native errors or fall back to an untrusted env value.
+      throw problem('error.keychainUnavailable')
+    }
+  }
   async setSecret(a: Agent, name: string, value?: string) {
-    const entry = await this.entry(a, name)
-    if (value) await entry.setPassword(value)
-    else await entry.deleteCredential()
+    await this.withCredential(a, name, (entry) =>
+      value ? entry.setPassword(value) : entry.deleteCredential(),
+    )
     a.secrets = a.secrets.filter((n) => n !== name)
     if (value) a.secrets.push(name)
     this.saveAgents(this.agents)
@@ -107,7 +126,9 @@ export class AgentStore {
     )
     Object.assign(env, a.env)
     for (const n of a.secrets) {
-      const value = await (await this.entry(a, n)).getPassword()
+      const value = await this.withCredential(a, n, (entry) =>
+        entry.getPassword(),
+      )
       check(value, 'error.keychainVariable', { name: String(n) })
       env[n] = value
     }

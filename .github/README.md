@@ -4,7 +4,7 @@ English | [简体中文](../README.zh-CN.md)
 
 Use local [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) agents inside the native DeepSeek Harness conversation. One agent menu at the lower left of the composer switches between **DSH native** and any ACP v1 stdio agent; messages, drafts, attachments, the stop button and the session list stay in DSH.
 
-**Requirements:** DeepSeek Harness `>= 0.3.0-rc.4`, an ACP v1 stdio agent on your machine, and Node.js `>= 22.15` only when building from source.
+**Requirements:** DeepSeek Harness `^0.3.0-rc.4` or `0.4.0-alpha.1`, an ACP v1 stdio agent on your machine, and Node.js `>= 22.15` when building the plugin from source.
 
 ## Features
 
@@ -20,7 +20,7 @@ Use local [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) agents
 
 | Method | How |
 | --- | --- |
-| npm (once published) | `dsh plugin --profile <profile> add dsh-acp-switch`, or **Plugins → Add plugin** and enter the package name |
+| Public npm registry (once published) | `dsh plugin --profile <profile> add dsh-acp-switch`, or **Plugins → Add plugin** and enter the package name. The package published with pnpm includes prebuilt modules. |
 | Local checkout | `dsh plugin --profile web add ./`, or **Plugins → Add plugin** and choose the directory |
 | Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>` (pnpm 11 needs build-script approval, then `prepare` builds `dist/`) |
 | Plugin market | Add `https://nateyip.github.io/dsh-acp-switch/index.json` under **Discover → Add index source**; the index is generated from [docs/index.json](../docs/index.json) |
@@ -44,7 +44,10 @@ Command detection only checks for known executable names in `PATH`, Homebrew, NV
 - **Commands:** `/` at the start of the composer shows the **Agent name · Agent commands** group; `/acp:` filters Agent commands. A command is sent only when you press send. The group disappears when disconnected or when the agent advertises no commands.
 - **Models:** the model button follows the ACP session's configuration options. Effort follows the agent's new config; switching back to native restores the model DSH had before. DSH global defaults are unchanged.
 - **Sessions and files:** each DSH session + agent + working directory keeps its own ACP context. Text is capped at 256 KB, images/binaries at 10 MB each, audio at 25 MB, 40 MB per turn. Local session titles open a read-only replay; **Load** requests remote replay and **Resume** only resumes context. No old messages are written back into DSH history.
+- **Multi-root workspaces:** ACP uses the session's local working directory. Reordering workspace roots does not move a session or automatically grant access to the other roots.
+- **Idle release:** Each agent and working directory has an independent 15-minute idle timeout. Set it to 1–1440 minutes in **Plugin settings → Preferences**, or 0 to disable. Running tasks, approvals, sign-ins and active subtasks prevent release. The next message attempts to restore the same session. Agents with live sessions but no resume or load support stay running.
 - The plugin stores configuration in `agents.json` and sessions, events and replay data in SQLite under `DSH_HOME/acp-switch` (default `~/.dsh/acp-switch`). Credentials use the system keychain.
+- **Optional keychain:** Agents that do not need keychain variables work without `@napi-rs/keyring`. If the binding or system keychain is unavailable, agents that need stored credentials fail to start with an error. The plugin never substitutes plain-text settings or same-name environment variables.
 - The optional [local HTTP gateway](../docs/local-agent-gateway.md) runs only when enabled in **Plugin settings** for this run. It listens on `127.0.0.1` (default port `39100`). Save a port change before restarting the gateway. Environment-managed gateways are read-only here.
 - **Security:** agents run as your system user and their own tools may bypass DSH permission settings. Local file and terminal operations are off by default and approved one by one. Never put credentials into a conversation, launch arguments or JSON; use the keychain instead.
 
@@ -66,23 +69,23 @@ Command detection only checks for known executable names in `PATH`, Homebrew, NV
 
 ## Development
 
-Requires Node.js `22.19.0` ([.nvmrc](../.nvmrc)). From the repository root:
+Use Node.js `22.19.0` ([.nvmrc](../.nvmrc)) and the pnpm version pinned in `package.json`. With Corepack, from the repository root:
 
 ```sh
 nvm use
-npm ci
-npm run build
+corepack pnpm install --frozen-lockfile
+corepack pnpm run build
 ```
 
 | Command | Purpose |
 | --- | --- |
-| `npm run typecheck` | Strict TypeScript check of sources, scripts and tests |
-| `npm test` | Local mock agent and temporary-directory tests; gateway cases bind a temporary loopback port |
-| `npm run build` | Typecheck, then produce host ESM `dist/index.js` and client module `dist/client.js` |
-| `npm run registry:update` | Regenerate the trimmed registry snapshot from the [official registry](https://github.com/agentclientprotocol/registry) |
-| `npm run icons:update` | Re-download and sanitize official icons into `src/ui/icons.json` |
-| `npm run test:browser` | With `DSH_TEST_URL` or `DSH_TEST_LOG`, drive an isolated DSH Web instance with Playwright |
-| `npm pack` | Rebuild and produce the distributable tarball |
+| `pnpm run typecheck` | Strict TypeScript check of sources, scripts and tests |
+| `pnpm test` | Local mock agent and temporary-directory tests; gateway cases bind a temporary loopback port |
+| `pnpm run build` | Typecheck, then produce host ESM `dist/index.js` and client module `dist/client.js` |
+| `pnpm run registry:update` | Regenerate the trimmed registry snapshot from the [official registry](https://github.com/agentclientprotocol/registry) |
+| `pnpm run icons:update` | Re-download and sanitize official icons into `src/ui/icons.json` |
+| `pnpm run test:browser` | With `DSH_TEST_URL` or `DSH_TEST_LOG`, drive an isolated DSH Web instance with Playwright |
+| `pnpm pack` | Rebuild and produce the distributable tarball |
 
 ```text
 src/shared          RPC types, Zod validation, events, model mapping
@@ -98,14 +101,16 @@ React and the UI primitives are provided by the running DSH, not installed here.
 
 Issues and pull requests are welcome at [NateYip/dsh-acp-switch](https://github.com/NateYip/dsh-acp-switch). The branch naming, Gitflow, merge permission and release policy is in [CONTRIBUTING.md](../CONTRIBUTING.md) (Chinese). Before opening a PR:
 
-1. Run `npm run typecheck`, `npm test` and `npm run build`.
+1. Run `pnpm run typecheck`, `pnpm test` and `pnpm run build`.
 2. Keep [README.md](README.md) and [README.zh-CN.md](../README.zh-CN.md) in sync when changing install, usage or development steps.
 3. Regenerate [src/registry.json](../src/registry.json) and [src/ui/icons.json](../src/ui/icons.json) with their scripts and review the diff before release; official icons are bundled as sanitized inline SVG because the DSH Web CSP blocks remote images.
-4. Update [locale/en.json](../locale/en.json), [locale/zh.json](../locale/zh.json) and [docs/index.json](../docs/index.json) when display metadata or the version changes, then verify with `npm pack --dry-run`.
+4. Update [locale/en.json](../locale/en.json), [locale/zh.json](../locale/zh.json) and [docs/index.json](../docs/index.json) when display metadata or the version changes, then verify with `pnpm pack --dry-run`.
 5. Never commit credentials, tokens or personal paths; keep owner-only checks and the approval flow intact.
 
 ## License
 
+The plugin source is licensed under the [MIT License](../LICENSE).
+
 Interactive login uses the bundled [xterm.js](https://github.com/xtermjs/xterm.js) under the [MIT license](../docs/xterm-LICENSE.txt).
 
-The bundled registry snapshot and official icons derive from the [ACP Registry](https://github.com/agentclientprotocol/registry) and follow [Apache-2.0](../docs/Apache-2.0.txt). The plugin source has no declared license yet — add a `LICENSE` file before treating it as reusable open source.
+The bundled registry snapshot and official icons derive from the [ACP Registry](https://github.com/agentclientprotocol/registry) and follow [Apache-2.0](../docs/Apache-2.0.txt).

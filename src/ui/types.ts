@@ -230,13 +230,33 @@ export type ComposerProps = {
   renderFactorySlot?: import('./adapters/approval.js').RenderApproval
 }
 export type FileReference = FileItem & { session: string }
+type DirectoryProjection = { workingDirectory?: unknown }
+export type UiService =
+  | 'uiConversation'
+  | 'uiSession'
+  | 'modelDirectories'
+  | 'sidebarRight'
+  | 'inputTriggers'
 export interface UiContext {
   get?(name: 'pluginNavigation'): { openBundle(name: string): void } | undefined
+  get?<K extends UiService>(name: K): UiContext[K] | undefined
+  inject(names: string[], apply: (scope: UiContext) => void): void
   locale: LocaleService
-  modelDirectories: { directoryFor(session: string): Directory }
+  modelDirectories?: { directoryFor(session: string): Directory }
   sessions: {
-    list: { getSnapshot(): { byId: Record<string, { cwd?: string }> } }
-    binding(session: string): { ctx: unknown }
+    list: {
+      getSnapshot(): {
+        byId: Record<string, { cwd?: string; projectionValues?: DirectoryProjection }>
+        projectionsBySession?: Record<string, { values?: DirectoryProjection }>
+      }
+    }
+    binding(session: string): {
+      ctx: unknown
+      session: {
+        workingDirectory?(): string | undefined
+        projections: { faceOf(key: string): { getSnapshot(): unknown } }
+      }
+    } | undefined
   }
   uiConversation?: {
     events: {
@@ -255,7 +275,7 @@ export interface UiContext {
       set(id: string, v?: Block): void
     }
   }
-  sidebarRight: {
+  sidebarRight?: {
     openResource(address: string, options?: { params: { line: number } }): void
   }
   inputTriggers: {
