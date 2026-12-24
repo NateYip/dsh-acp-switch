@@ -94,6 +94,7 @@ export class NativeBridge extends SessionBinding {
     ctx.on(
       'agent/status',
       ({ agent, status }) => {
+        this.db.changed(agent.id)
         if (status === 'idle') {
           this.steps.delete(agent.id)
           for (const req of this.external.values())
@@ -360,6 +361,7 @@ export class NativeBridge extends SessionBinding {
     this.steps.delete(session)
 
     this.streaming.set(session, step.turn)
+    this.db.changed(session)
     try {
       yield* streamStep(this, session, step)
     } catch (e) {
@@ -368,6 +370,7 @@ export class NativeBridge extends SessionBinding {
       throw e
     } finally {
       this.streaming.delete(session)
+      this.db.changed(session)
     }
   }
 }

@@ -84,7 +84,7 @@ export class Link {
   children = new Children()
   // A timed-out prompt can still produce notifications without a turn ID.
   private detached = new Set<string>()
-  questions = new Interactions()
+  questions = new Interactions(() => this.db.changed())
   tools = new LocalTools(this)
   sessions = new Map<string, LiveSession>()
   replay = new Map<string, Replay>()
@@ -197,9 +197,13 @@ exec /bin/sh "$@"
       'error.loginChanged',
     )
     check(!this.login, 'error.loginBusy')
-    const login = new TerminalLogin(session, () => {
-      if (this.login === login) this.login = undefined
-    })
+    const login = new TerminalLogin(
+      session,
+      () => {
+        if (this.login === login) this.login = undefined
+      },
+      () => this.db.live.emit('frame', { type: 'login', session }),
+    )
     this.login = login
     try {
       const { cwd, env, command, args } = await this.launch()
@@ -224,6 +228,7 @@ exec /bin/sh "$@"
     const app = client({ name: 'dsh-acp-switch' })
       .onNotification('auth/status_update', ({ params }) => {
         this.auth = params
+        this.db.changed()
       })
       .onNotification('session/update', ({ params }) =>
         this.update(params.sessionId, params.update),
@@ -235,6 +240,7 @@ exec /bin/sh "$@"
           if (!urls.has(id)) return
           const sid = urls.get(id)
           urls.delete(id)
+          this.db.changed()
           if (!sid) this.noticeKey = 'error.externalComplete'
           if (sid)
             this.update(sid, {
@@ -349,7 +355,10 @@ exec /bin/sh "$@"
     if (!this.caps?.auth?.status) return
     const prior = this.auth
     const next = await this.request('auth/status', {}, 8000).catch(() => null)
-    if (next && this.auth === prior && !this.closed) this.auth = next
+    if (next && this.auth === prior && !this.closed) {
+      this.auth = next
+      this.db.changed()
+    }
   }
   request<K extends acp.AgentRequestMethod>(
     method: K,
@@ -470,6 +479,18 @@ exec /bin/sh "$@"
     if (this.detached.has(root) || this.children.known(root)) return
     const session = this.sessions.get(root)
     session?.onActivity?.()
+    switch (event.sessionUpdate) {
+      case 'available_commands_update':
+      case 'current_mode_update':
+      case 'config_option_update':
+      case 'subagent_update':
+      case 'session_info_update':
+      case 'notice':
+      case 'cancelling': {
+        const chat = this.active.get(root)
+        this.db.changed(chat ? this.db.linked(chat) : undefined)
+      }
+    }
     let replay = this.replay.get(root) ?? this.early.get(root)
     if (!session && !replay) {
       if (!this.creating || this.early.size >= this.creating) return
@@ -692,6 +713,7 @@ exec /bin/sh "$@"
       modes: result.modes,
     })
     this.db.touch(row.id)
+    this.db.changed(this.db.linked(row.id))
     return this.db.get(row.id)
   }
   checkRoot(sid: string) {
@@ -728,8 +750,9 @@ exec /bin/sh "$@"
     this.tools.close(sid)
     this.active.delete(sid)
     this.sessions.delete(sid)
+    this.db.changed()
   }
-  close() {
+  close(notify = true) {
     if (this.closed) return
     this.closed = true
     this.login?.close()
@@ -747,5 +770,6 @@ exec /bin/sh "$@"
       setTimeout(() => kill('SIGKILL'), 2000).unref()
     }
     this.onClose()
+    if (notify) this.db.changed()
   }
 }

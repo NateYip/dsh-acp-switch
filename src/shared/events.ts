@@ -91,6 +91,20 @@ export type Child = {
   booleanConfig?: Record<number, { name: string; value: boolean }>
 }
 export type StoredEvent = Event & { seq: number }
+// Turn IDs address the native timeline. Child logs use the replay cursor,
+// which can differ from the durable SQLite event ID after session/load.
+export type LiveFrame =
+  | { type: 'ready'; streamId: string }
+  | { type: 'menu'; session?: string }
+  | { type: 'login'; session: string }
+  | {
+      type: 'activity'
+      session: string
+      chat: string
+      turn?: number
+      childSeq?: number
+      event: StoredEvent
+    }
 export type Publish = (event: Event, seq: number) => void
 export type Answer = {
   answer: string

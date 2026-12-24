@@ -1,6 +1,7 @@
 import type { Host } from './dsh.js'
 import type { Server } from 'node:http'
 import { registerRpc } from './rpc.js'
+import { registerLive } from './live.js'
 import {
   Config,
   createPreferences,
@@ -87,9 +88,11 @@ export function apply(ctx: Host & PreferenceContext, config = Config({})) {
         ? { key: e.key, ...e.params }
         : { text: messageOf(e) }
   }
-  const disposeRpc = registerRpc(ctx, bridge, control, preferences)
+  const live = registerLive(ctx, service.db)
+  const disposeRpc = registerRpc(ctx, bridge, control, preferences, live.watch)
   ctx.effect(
     () => async () => {
+      live.dispose()
       disposeRpc()
       stop()
       await service.dispose()

@@ -21,6 +21,7 @@ export function fakeHost(overrides: Partial<Host>): Host {
     agentDefaultModel: { currentSelection: unused },
     workingDirectory: { get: unused, host: unused },
     sessionController: { resolveAgent: unused, prompt: unused },
+    webServer: { register: unused },
     connection: { rpc: { handle: unused } },
     effect: unused,
     ...overrides,

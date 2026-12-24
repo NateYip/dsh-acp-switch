@@ -191,7 +191,9 @@ export async function addPreset(
 // Host tool accepts names only. Only the owner RPC can actually save or launch a preset.
 export class Suggestions {
   pending = new Map<string, Proposal>()
-  constructor(private db: Pick<Storage, 'agents'>) {}
+  constructor(
+    private db: Pick<Storage, 'agents'> & Partial<Pick<Storage, 'changed'>>,
+  ) {}
   get(session: string) {
     const item = this.pending.get(session)
     if (item && item.expires > Date.now()) return item
@@ -255,6 +257,7 @@ export class Suggestions {
             name: match?.name,
             expires: Date.now() + 600000,
           })
+          this.db.changed?.(session)
         }
         return JSON.stringify({
           review,
