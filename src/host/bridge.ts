@@ -24,6 +24,28 @@ export class NativeBridge extends SessionBinding {
   locale(session: string) {
     return this.english.has(session) ? 'en' : 'zh'
   }
+  get busy() {
+    if (
+      this.service.busy.size > 0 ||
+      this.steps.size > 0 ||
+      this.streaming.size > 0 ||
+      this.switching.size > 0 ||
+      this.connecting.size > 0 ||
+      this.external.size > 0
+    )
+      return true
+    for (const link of this.service.links.values()) {
+      if (
+        link.active.size > 0 ||
+        link.creating > 0 ||
+        link.questions.pending.size > 0 ||
+        !!link.login ||
+        link.children.hasActive()
+      )
+        return true
+    }
+    return false
+  }
   constructor(ctx: Host, service: Service) {
     super(ctx, service)
     this.suggestions = new Suggestions(service.db)

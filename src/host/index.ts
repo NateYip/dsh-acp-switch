@@ -87,12 +87,13 @@ export function apply(ctx: Host & PreferenceContext, config = Config({})) {
         ? { key: e.key, ...e.params }
         : { text: messageOf(e) }
   }
+  const disposeRpc = registerRpc(ctx, bridge, control, preferences)
   ctx.effect(
     () => async () => {
+      disposeRpc()
       stop()
       await service.dispose()
     },
     'acp-switch: shutdown',
   )
-  registerRpc(ctx, bridge, control, preferences)
 }
