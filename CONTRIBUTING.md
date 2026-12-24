@@ -78,7 +78,7 @@ gh pr create --base develop --fill
 
 ## 合并权限与检查
 
-- `master`：必须走 PR；需要 1 个有效批准，且 `.github/CODEOWNERS` 指定的 owner 必须批准；新提交会使旧批准失效；要求所有 review 对话已解决；只允许 merge commit；禁止删除和 force-push。owner 是唯一可绕过这些规则的用户。
+- `master`：必须走 PR；需要 1 个有效批准，且 `.github/CODEOWNERS` 指定的 owner 必须批准；新提交会使旧批准失效；要求所有 review 对话已解决；只允许 merge commit；禁止删除和 force-push。规则集还启用了 Restrict updates，只有 owner 能更新 `master`；其他人的 PR 即使已获批准，也由 owner 执行最终合并。owner 是唯一可绕过这些规则的用户。
 - `develop`：必须走 PR，禁止删除和 force-push；`branch-policy` 检查必须通过。owner 可以在确需维护时绕过。
 - `release/*`、`hotfix/*`：只能由 owner 创建；禁止删除和 force-push；非 owner 的改动必须走 PR 并经 owner 批准。
 - 所有进入 `master` 或 `develop` 的 PR 必须通过 `branch-policy`，来源分支名必须符合上面的正则；`release/*` 和 `hotfix/*` 只能由 owner 创建。
