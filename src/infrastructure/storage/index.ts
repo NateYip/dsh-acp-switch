@@ -45,9 +45,17 @@ const pack = (data: Event) =>
 const unpack = (data: Uint8Array) =>
   JSON.parse(zstdDecompressSync(data).toString()) as Event
 type PageRow = { seq: number; data: Uint8Array }
+export type TitleSource = 'update' | 'rename'
+export type TitleListener = (
+  chatId: string,
+  title: string,
+  source: TitleSource,
+) => void
 export class Storage extends AgentStore {
   private readonly db: DatabaseSync
   private statements = new Map<string, StatementSync>()
+  private inTransaction = false
+  private titleListeners = new Set<TitleListener>()
   private prepare(sql: string) {
     let stmt = this.statements.get(sql)
     if (!stmt) {
@@ -55,6 +63,17 @@ export class Storage extends AgentStore {
       this.statements.set(sql, stmt)
     }
     return stmt
+  }
+  onTitle(listener: TitleListener) {
+    this.titleListeners.add(listener)
+    return () => {
+      this.titleListeners.delete(listener)
+    }
+  }
+  private emitTitle(id: string, title: string, source: TitleSource) {
+    for (const listener of [...this.titleListeners]) {
+      listener(id, title, source)
+    }
   }
   constructor(dir: string) {
     super(dir)
@@ -74,17 +93,21 @@ export class Storage extends AgentStore {
  `)
   }
   close() {
+    this.titleListeners.clear()
     this.statements.clear()
     this.db.close()
   }
   private transaction(work: () => void) {
     this.db.exec('BEGIN IMMEDIATE')
+    this.inTransaction = true
     try {
       work()
       this.db.exec('COMMIT')
     } catch (e) {
       this.db.exec('ROLLBACK')
       throw e
+    } finally {
+      this.inTransaction = false
     }
   }
   list(cwd?: string) {
@@ -112,6 +135,7 @@ export class Storage extends AgentStore {
     ).run(Date.now(), id)
   }
   append(id: string, event: Event) {
+    let syncedTitle: string | undefined
     if (!event.childId && event.sessionUpdate === 'session_info_update') {
       const row = this.get(id)
       this.prepare('UPDATE chats SET title=?,meta=? WHERE id=?').run(
@@ -119,13 +143,20 @@ export class Storage extends AgentStore {
         JSON.stringify({ ...JSON.parse(row.meta), ...event }),
         id,
       )
+      if (typeof event.title === 'string' && event.title.trim()) {
+        syncedTitle = event.title
+      }
     }
-    return Number(
+    const seq = Number(
       this.prepare('INSERT INTO events(chat,data) VALUES(?,?)').run(
         id,
         pack(event),
       ).lastInsertRowid,
     )
+    if (syncedTitle !== undefined && !this.inTransaction) {
+      this.emitTitle(id, syncedTitle, 'update')
+    }
+    return seq
   }
   details(session: string, turn: number, after = 0): StoredEvent[] {
     return this.prepare(
@@ -150,17 +181,24 @@ export class Storage extends AgentStore {
   // Preserve native event IDs across remote loads. Bulk imports commit once.
   restore(id: string, events: Event[], capture: boolean) {
     if (!events.length) return
+    let restoredTitle: string | null | undefined
     this.transaction(() => {
       const existing = this.hasEvents(id)
-      for (const event of events)
-        if (
-          !existing ||
-          !capture ||
-          (!event.childId && event.sessionUpdate === 'session_info_update')
-        )
+      for (const event of events) {
+        const rootInfo =
+          !event.childId && event.sessionUpdate === 'session_info_update'
+        if (!existing || !capture || rootInfo) {
           this.append(id, event)
+          if (rootInfo && event.title !== undefined) {
+            restoredTitle = event.title
+          }
+        }
+      }
       if (existing && capture) this.replaceReplay(id, events)
     })
+    if (typeof restoredTitle === 'string' && restoredTitle.trim()) {
+      this.emitTitle(id, restoredTitle, 'update')
+    }
   }
   // session/load is a complete snapshot. Keep local event sequence numbers
   // intact: the native turn footer addresses them even after a fresh load.
@@ -229,8 +267,9 @@ export class Storage extends AgentStore {
   private hasEvents(id: string) {
     return !!this.prepare('SELECT 1 FROM events WHERE chat=? LIMIT 1').get(id)
   }
-  setTitle(id: string, title: string) {
+  setTitle(id: string, title: string, notify = false) {
     this.prepare('UPDATE chats SET title=? WHERE id=?').run(title, id)
+    if (notify && title.trim()) this.emitTitle(id, title, 'rename')
   }
   current(session: string) {
     const row = this.prepare(

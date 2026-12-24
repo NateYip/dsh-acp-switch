@@ -67,6 +67,10 @@ export interface Host {
   sessionController: {
     resolveAgent(id: string): Promise<{ agent?: Agent }>
     prompt(request: Prompt, signal: AbortSignal): Promise<unknown>
+    rename?(request: {
+      sessionId: string
+      title: string
+    }): Promise<{ title: string; seq: number }>
   }
   agentDefaultModel: { currentSelection(): Selection }
   workingDirectory: {
