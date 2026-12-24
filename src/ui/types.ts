@@ -206,6 +206,12 @@ export type ChatNodeProps = {
   node: { readonly data: ActivityNodeData }
   openFile?: OpenFile
 }
+export type TurnTailProps = {
+  bus: Channel
+  turn: { readonly turn: number }
+  seq: number
+  openFile?: (path: string) => void
+}
 export type PendingInteraction = {
   readonly key: string
   readonly kind: string

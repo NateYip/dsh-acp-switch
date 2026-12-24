@@ -94,11 +94,17 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   }>
   export function writeClipboard(text: string): Promise<boolean>
   export const PluginArtworkTerminal: Icon
+  export const FileTypeIcon: FC<{
+    kind?: string
+    path?: string
+    size?: number
+  }>
   export const IconAgentPresetOutlineRegular: Icon,
     IconAgentsOutlineRegular: Icon,
     IconApiOutlineRegular: Icon,
     IconBrowseOutlineRegular: Icon,
     IconChevronDownOutlineRegular: Icon,
+    IconChevronUpOutlineRegular: Icon,
     IconChevronLeftOutlineRegular: Icon,
     IconChevronRightOutlineRegular: Icon,
     IconCloseOutlineRegular: Icon,

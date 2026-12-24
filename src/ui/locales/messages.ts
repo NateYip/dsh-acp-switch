@@ -104,6 +104,17 @@ export const zh = {
   'message.terminal': '终端',
   'message.truncated': '仅显示末尾输出',
   'message.details': '查看详情',
+  'message.changedTitle': '已编辑 {count} 个文件',
+  'message.changedSingle': '已编辑 {name}',
+  'message.changedAll': '全部 {count} 个文件',
+  'message.changedCollapse': '收起',
+  'message.changedBinary': '二进制',
+  'message.changedOversized': '文件过大',
+  'message.changedDeleted': '已删除',
+  'message.changedOpen': '打开',
+  'message.changedOpenFile': '在侧边栏打开 {name}',
+  'message.changedViewDiff': '查看 {name} 的改动',
+  'message.changedNoDiff': '此文件暂无行级改动预览',
 }
 
 export const en = {
@@ -214,4 +225,15 @@ export const en = {
   'message.terminal': 'Terminal',
   'message.truncated': 'Only the end of the output is shown.',
   'message.details': 'Details',
+  'message.changedTitle': 'Edited {count} files',
+  'message.changedSingle': 'Edited {name}',
+  'message.changedAll': 'All {count} files',
+  'message.changedCollapse': 'Collapse',
+  'message.changedBinary': 'Binary',
+  'message.changedOversized': 'Too large',
+  'message.changedDeleted': 'Deleted',
+  'message.changedOpen': 'Open',
+  'message.changedOpenFile': 'Open {name} in sidebar',
+  'message.changedViewDiff': 'View changes for {name}',
+  'message.changedNoDiff': 'No inline diff preview available for this file.',
 } satisfies Record<keyof typeof zh, string>
