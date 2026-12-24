@@ -1,0 +1,76 @@
+name: Pull request policy
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches:
+      - master
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  branch-policy:
+    name: branch-policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce Gitflow route and branch naming
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          feature_re='^feature/([0-9]+-)?[a-z0-9]+(-[a-z0-9]+)*$'
+          release_re='^release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          hotfix_re='^hotfix/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+          printf 'base=%s head=%s head_repo=%s\n' "$BASE_REF" "$HEAD_REF" "$HEAD_REPO"
+
+          case "$BASE_REF" in
+            master)
+              if [[ "$HEAD_REPO" != "$THIS_REPO" ]]; then
+                echo "::error::A PR to master must come from this repository's release/* or hotfix/* branch."
+                exit 1
+              fi
+              if [[ ! "$HEAD_REF" =~ $release_re && ! "$HEAD_REF" =~ $hotfix_re ]]; then
+                echo "::error::Only release/X.Y.Z or hotfix/X.Y.Z may merge into master."
+                exit 1
+              fi
+              ;;
+            develop)
+              if [[ "$HEAD_REF" == "master" ]]; then
+                if [[ "$HEAD_REPO" != "$THIS_REPO" ]]; then
+                  echo "::error::A back-merge into develop must come from this repository's master branch."
+                  exit 1
+                fi
+                echo "Back-merge from master is allowed."
+                exit 0
+              fi
+              if [[ ! "$HEAD_REF" =~ $feature_re && ! "$HEAD_REF" =~ $release_re && ! "$HEAD_REF" =~ $hotfix_re ]]; then
+                echo "::error::develop accepts feature/<slug>, release/X.Y.Z, hotfix/X.Y.Z, or a same-repository master back-merge."
+                exit 1
+              fi
+              if [[ "$HEAD_REF" =~ $release_re || "$HEAD_REF" =~ $hotfix_re ]]; then
+                if [[ "$HEAD_REPO" != "$THIS_REPO" ]]; then
+                  echo "::error::release/* and hotfix/* PRs must come from this repository."
+                  exit 1
+                fi
+              fi
+              ;;
+            *)
+              echo "No source-route rule is required for this base branch."
+              exit 0
+              ;;
+          esac
+
+          if [[ ! "$HEAD_REF" =~ $feature_re && ! "$HEAD_REF" =~ $release_re && ! "$HEAD_REF" =~ $hotfix_re ]]; then
+            echo "::error::Branch '$HEAD_REF' does not follow CONTRIBUTING.md's naming convention."
+            exit 1
+          fi
+
+          echo "Branch name and Gitflow route are valid."

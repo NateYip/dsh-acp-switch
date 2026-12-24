@@ -95,7 +95,7 @@ React 和 UI 组件由运行中的 DSH 提供，不在本仓库安装。宿主�
 
 ## 贡献
 
-欢迎到 [NateYip/dsh-acp-switch](https://github.com/NateYip/dsh-acp-switch) 提 issue 和 PR。提交 PR 前：
+欢迎到 [NateYip/dsh-acp-switch](https://github.com/NateYip/dsh-acp-switch) 提 issue 和 PR。分支命名、Gitflow、合并权限和发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 前：
 
 1. 跑通 `npm run typecheck`、`npm test` 和 `npm run build`。
 2. 改动安装、使用或开发步骤时，同步维护 [README.md](.github/README.md) 与 [README.zh-CN.md](README.zh-CN.md)。

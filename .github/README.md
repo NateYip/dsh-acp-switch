@@ -95,7 +95,7 @@ React and the UI primitives are provided by the running DSH, not installed here.
 
 ## Contributing
 
-Issues and pull requests are welcome at [NateYip/dsh-acp-switch](https://github.com/NateYip/dsh-acp-switch). Before opening a PR:
+Issues and pull requests are welcome at [NateYip/dsh-acp-switch](https://github.com/NateYip/dsh-acp-switch). The branch naming, Gitflow, merge permission and release policy is in [CONTRIBUTING.md](../CONTRIBUTING.md) (Chinese). Before opening a PR:
 
 1. Run `npm run typecheck`, `npm test` and `npm run build`.
 2. Keep [README.md](README.md) and [README.zh-CN.md](../README.zh-CN.md) in sync when changing install, usage or development steps.
