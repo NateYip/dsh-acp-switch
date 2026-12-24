@@ -83,7 +83,9 @@ function LoginTerminal({
       loginId: string | undefined,
       input = '',
       lastCols = 80,
-      timer: ReturnType<typeof setTimeout>
+      sending = false,
+      dirty = false
+    let resizeObserver: ResizeObserver | undefined
     let terminal: import('@xterm/xterm').Terminal | undefined
     const cancel = () => {
       if (loginId)
@@ -112,18 +114,35 @@ function LoginTerminal({
       terminal.focus()
       terminal.onData((data) => {
         if (input.length + data.length <= 65536) input += data
+        wake()
       })
       loginId = await bus.request('terminalLogin', target)
       if (disposed) {
         cancel()
         return
       }
-      const poll = async () => {
-        if (disposed || !terminal || !loginId) return
-        const cols = Math.max(
-          20,
-          Math.min(180, Math.floor((node.clientWidth - 16) / 8)),
-        )
+      resizeObserver = new ResizeObserver(() => {
+        if (width() !== lastCols) wake()
+      })
+      resizeObserver.observe(node)
+      wake()
+    }
+    const width = () =>
+      Math.max(
+        20,
+        Math.min(180, Math.floor(((host.current?.clientWidth ?? 0) - 16) / 8)),
+      )
+    // Serialize PTY reads and writes. Output notification, input, resize
+    // and stream reattachment are the only reasons to drain this buffer.
+    function wake() {
+      dirty = true
+      if (!sending && loginId && !disposed) void flush().catch(failed)
+    }
+    async function flush() {
+      sending = true
+      while (dirty && !disposed && terminal && loginId) {
+        dirty = false
+        const cols = width()
         const resize = cols !== lastCols
         if (resize) terminal.resize(cols, 20)
         lastCols = cols
@@ -137,9 +156,7 @@ function LoginTerminal({
         })
         if (disposed) return
         if (frame.output) terminal.write(frame.output)
-        if (frame.status === 'running') {
-          timer = setTimeout(() => void poll().catch(failed), input ? 0 : 75)
-        } else {
+        if (frame.status !== 'running') {
           loginId = undefined
           bus.update(
             frame.status === 'success'
@@ -150,7 +167,7 @@ function LoginTerminal({
           void bus.refresh()
         }
       }
-      await poll()
+      sending = false
     }
     function failed() {
       if (disposed) return
@@ -159,10 +176,22 @@ function LoginTerminal({
       done.current()
       void bus.refresh()
     }
+    const unsubscribe = bus.onFrame((frame) => {
+      if (frame.type === 'login') wake()
+    })
+    let stream = bus.get().streamId
+    const stop = bus.subscribe(() => {
+      if (stream !== bus.get().streamId) {
+        stream = bus.get().streamId
+        wake()
+      }
+    })
     void run().catch(failed)
     return () => {
       disposed = true
-      clearTimeout(timer)
+      unsubscribe()
+      stop()
+      resizeObserver?.disconnect()
       cancel()
       terminal?.dispose()
     }

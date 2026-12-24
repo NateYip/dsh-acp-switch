@@ -7,20 +7,23 @@ import type { TestContext } from 'node:test'
 import type { ServiceMethod } from '../src/core/service.js'
 import type { Params } from '../src/shared/contracts.js'
 import type { AgentInput } from '../src/shared/schemas.js'
-import type { Host } from '../src/host/dsh.js'
-export function fakeHost(overrides: Partial<Host>): Host {
+import type { Host, OptionalServices } from '../src/host/dsh.js'
+export function fakeHost(overrides: Partial<Host & OptionalServices>): Host {
   const unused = (): never => {
     throw Error('Unexpected call to DSH')
   }
   return {
+    get: (name) => overrides[name],
+    inject(_, apply) {
+      if (overrides.tools) apply({ tools: overrides.tools })
+    },
     tools: { register: unused },
     llm: { registerAdapter: unused },
     on: unused,
     agents: new Map(),
-    attachments: { readImage: unused, fileHostPath: unused },
-    agentDefaultModel: { currentSelection: unused },
     workingDirectory: { get: unused, host: unused },
     sessionController: { resolveAgent: unused, prompt: unused },
+    webServer: { register: unused },
     connection: { rpc: { handle: unused } },
     effect: unused,
     ...overrides,

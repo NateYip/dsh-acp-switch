@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   FileTypeIcon,
   IconChevronDownOutlineRegular as Down,
@@ -244,14 +244,7 @@ export function TurnChangesCard({
 
 export function TurnChangesTail({ bus, turn, openFile }: TurnTailProps) {
   const turnNumber = turn.turn
-  useEffect(() => {
-    const state = bus.get()
-    if (state.selected && !state.turnVersions?.[turnNumber]) {
-      void bus.refresh()
-    }
-  }, [bus, turnNumber])
-
-  const events = useTurnEvents(bus, turnNumber, true)
+  const events = useTurnEvents(bus, turnNumber)
   const changes = useMemo(() => {
     for (let i = events.length - 1; i >= 0; i--) {
       const event = events[i]

@@ -49,6 +49,7 @@ import { choices } from '../../shared/model-options.js'
 import { Interactions } from '../../core/interaction.js'
 import { LocalTools } from './local-tools.js'
 import { Children } from './children.js'
+import { IdleRelease } from './idle-release.js'
 import {
   TerminalLogin,
   canLogin,
@@ -84,7 +85,10 @@ export class Link {
   children = new Children()
   // A timed-out prompt can still produce notifications without a turn ID.
   private detached = new Set<string>()
-  questions = new Interactions()
+  questions = new Interactions(() => {
+    this.idle.touch()
+    this.db.changed()
+  })
   tools = new LocalTools(this)
   sessions = new Map<string, LiveSession>()
   replay = new Map<string, Replay>()
@@ -99,7 +103,29 @@ export class Link {
   sc: acp.SessionCapabilities = {}
   auth?: acp.AuthStatusResponse
   terminalLoginKey?: string
-  login?: TerminalLogin
+  private terminalLogin?: TerminalLogin
+  get login() {
+    return this.terminalLogin
+  }
+  set login(login: TerminalLogin | undefined) {
+    this.terminalLogin = login
+    this.idle.touch()
+  }
+  readonly idle: IdleRelease = new IdleRelease(
+    () =>
+      !this.closed &&
+      !!this.info &&
+      !this.creating &&
+      !this.replay.size &&
+      !this.login &&
+      !this.questions.pending.size &&
+      !this.questions.urls.size &&
+      !this.tools.hasActive() &&
+      !this.children.hasActive() &&
+      // Never strand a live chat that open() cannot restore after restart.
+      (!this.active.size || !!this.sc.resume || !!this.caps.loadSession),
+    () => this.close(),
+  )
   noticeKey?: MessageKey
   get notice() {
     return this.noticeKey && formatMessage(this.noticeKey)
@@ -111,10 +137,12 @@ export class Link {
     private onClose: () => void,
     private terminals?: TerminalProvider,
   ) {
-    this.ready = this.start().catch((e) => {
-      this.close()
-      throw e
-    })
+    this.ready = this.idle
+      .run(() => this.start())
+      .catch((e) => {
+        this.close()
+        throw e
+      })
   }
   private async launch() {
     const env = await this.db.environment(this.agent)
@@ -197,9 +225,13 @@ exec /bin/sh "$@"
       'error.loginChanged',
     )
     check(!this.login, 'error.loginBusy')
-    const login = new TerminalLogin(session, () => {
-      if (this.login === login) this.login = undefined
-    })
+    const login = new TerminalLogin(
+      session,
+      () => {
+        if (this.login === login) this.login = undefined
+      },
+      () => this.db.live.emit('frame', { type: 'login', session }),
+    )
     this.login = login
     try {
       const { cwd, env, command, args } = await this.launch()
@@ -224,6 +256,7 @@ exec /bin/sh "$@"
     const app = client({ name: 'dsh-acp-switch' })
       .onNotification('auth/status_update', ({ params }) => {
         this.auth = params
+        this.db.changed()
       })
       .onNotification('session/update', ({ params }) =>
         this.update(params.sessionId, params.update),
@@ -235,6 +268,8 @@ exec /bin/sh "$@"
           if (!urls.has(id)) return
           const sid = urls.get(id)
           urls.delete(id)
+          this.idle.touch()
+          this.db.changed()
           if (!sid) this.noticeKey = 'error.externalComplete'
           if (sid)
             this.update(sid, {
@@ -349,7 +384,10 @@ exec /bin/sh "$@"
     if (!this.caps?.auth?.status) return
     const prior = this.auth
     const next = await this.request('auth/status', {}, 8000).catch(() => null)
-    if (next && this.auth === prior && !this.closed) this.auth = next
+    if (next && this.auth === prior && !this.closed) {
+      this.auth = next
+      this.db.changed()
+    }
   }
   request<K extends acp.AgentRequestMethod>(
     method: K,
@@ -363,10 +401,12 @@ exec /bin/sh "$@"
         : undefined
     const cancellationSignal =
       signal && limit ? AbortSignal.any([signal, limit]) : (signal ?? limit)
-    return this.conn.agent.request(method, params, {
-      ...(cancellationSignal ? { cancellationSignal } : {}),
-      stopWaitingOnCancel: true,
-    })
+    return this.idle.run(() =>
+      this.conn.agent.request(method, params, {
+        ...(cancellationSignal ? { cancellationSignal } : {}),
+        stopWaitingOnCancel: true,
+      }),
+    )
   }
   touch(sid?: string) {
     if (!sid) return
@@ -457,7 +497,9 @@ exec /bin/sh "$@"
     this.questions.cancel(sid)
     this.update(sid, { sessionUpdate: 'cancelling' })
     try {
-      await this.conn.agent.notify('session/cancel', { sessionId: sid })
+      await this.idle.run(() =>
+        this.conn.agent.notify('session/cancel', { sessionId: sid }),
+      )
     } catch (e) {
       child.cancelling = false
       throw e
@@ -470,11 +512,27 @@ exec /bin/sh "$@"
     if (this.detached.has(root) || this.children.known(root)) return
     const session = this.sessions.get(root)
     session?.onActivity?.()
+    switch (event.sessionUpdate) {
+      case 'available_commands_update':
+      case 'current_mode_update':
+      case 'config_option_update':
+      case 'subagent_update':
+      case 'session_info_update':
+      case 'notice':
+      case 'cancelling': {
+        const chat = this.active.get(root)
+        this.db.changed(chat ? this.db.linked(chat) : undefined)
+      }
+    }
     let replay = this.replay.get(root) ?? this.early.get(root)
     if (!session && !replay) {
       if (!this.creating || this.early.size >= this.creating) return
       replay = { capture: false, events: [], notices: [] }
       this.early.set(root, replay)
+    }
+    if (!replay?.capture && event.sessionUpdate !== 'subagent_update') {
+      this.idle.observe(sid, event)
+      this.idle.touch()
     }
     if (event.sessionUpdate === 'notice' && 'severity' in event) {
       if (replay?.capture) return
@@ -500,13 +558,15 @@ exec /bin/sh "$@"
         return
       const node = this.children.patch(sid, event, !!replay?.capture)
       if (!node) return
-      if (
-        !replay?.capture &&
-        event.state?.state === 'idle' &&
-        node.reason === 'cancelled'
-      ) {
-        this.questions.cancel(target)
-        this.tools.close(target)
+      if (!replay?.capture) {
+        if (event.state?.state === 'idle') {
+          this.idle.clear(target)
+          if (node.reason === 'cancelled') {
+            this.questions.cancel(target)
+            this.tools.close(target)
+          }
+        }
+        this.idle.touch()
       }
     }
     // Store child transcripts in receive order alongside their root, but never
@@ -589,7 +649,10 @@ exec /bin/sh "$@"
     if (systemPrompt) {
       check(this.sc.systemPrompt, 'error.systemPrompt')
       if (systemPrompt.mode === 'override')
-        check(this.sc.systemPrompt?.mode?.override, 'error.systemPromptOverride')
+        check(
+          this.sc.systemPrompt?.mode?.override,
+          'error.systemPromptOverride',
+        )
     }
     return {
       cwd: this.cwd,
@@ -605,9 +668,16 @@ exec /bin/sh "$@"
         : {}),
     }
   }
-  async open(
+  open(
     row?: Chat | null,
     mode: 'auto' | 'resume' | 'load' = 'auto',
+    external?: string,
+  ) {
+    return this.idle.run(() => this.openSession(row, mode, external))
+  }
+  private async openSession(
+    row: Chat | null | undefined,
+    mode: 'auto' | 'resume' | 'load',
     external?: string,
   ) {
     check(!this.login, 'error.finishLogin')
@@ -692,6 +762,7 @@ exec /bin/sh "$@"
       modes: result.modes,
     })
     this.db.touch(row.id)
+    this.db.changed(this.db.linked(row.id))
     return this.db.get(row.id)
   }
   checkRoot(sid: string) {
@@ -720,18 +791,23 @@ exec /bin/sh "$@"
   }
   private release(sid: string) {
     for (const c of this.children.list(sid)) {
+      this.idle.clear(c.id)
       this.questions.cancel(c.id)
       this.tools.close(c.id)
     }
+    this.idle.clear(sid)
     this.children.clear(sid)
     this.questions.cancel(sid)
     this.tools.close(sid)
     this.active.delete(sid)
     this.sessions.delete(sid)
+    this.idle.touch()
+    this.db.changed()
   }
-  close() {
+  close(notify = true) {
     if (this.closed) return
     this.closed = true
+    this.idle.setMinutes(0)
     this.login?.close()
     this.login = undefined
     this.questions.cancel()
@@ -747,5 +823,6 @@ exec /bin/sh "$@"
       setTimeout(() => kill('SIGKILL'), 2000).unref()
     }
     this.onClose()
+    if (notify) this.db.changed()
   }
 }

@@ -45,7 +45,7 @@ gh pr create --base develop --fill
 合并要求：
 
 1. 先同步 `develop`，解决冲突，并在 PR 描述中说明变更和验证结果。
-2. 在本地跑通 `npm ci`、`npm run typecheck`、`npm test` 和 `npm run build`；改动会影响打包内容时再运行 `npm pack --dry-run`。
+2. 使用 `package.json` 固定的 pnpm 版本（可用 `corepack pnpm`），在本地跑通 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm test` 和 `pnpm run build`；改动会影响打包内容时再运行 `pnpm pack --dry-run`。
 3. 等待 `branch-policy` 检查通过，再使用 **Create a merge commit** 合并。仓库只允许 merge commit，不使用 squash 或 rebase 合并共享分支。
 4. 功能分支合并后删除。不要 force-push 已共享的分支；需要强制更新自己的未合并分支时，先确认不会影响他人的 PR。
 
@@ -71,6 +71,19 @@ gh pr create --base develop --fill
    发布说明至少列出：变更摘要、升级或迁移注意事项、验证结果，以及完整提交或 PR 范围。
 5. 将 `release/<version>` 回合并到 `develop`（`master` 回合并到 `develop` 也可以），再删除 release 分支。合并后再次确认 `develop` 未丢失发布分支上的版本号和元数据。
 6. 不从 feature 分支或本地临时分支打发布标签；不在 `master` 之外发布稳定版本。npm 等外部制品发布必须基于对应 GitHub Release 的 `master` 提交。
+
+### 使用 pnpm 发布到 npm 公共仓库
+
+在上述 GitHub Release 就绪后，确认 `master` 当前提交、标签与 `package.json` 版本一致。核对登录账号和包内容（含 `LICENSE`、`dist/index.js` 和 `dist/client.js`），再发布。不要把令牌写入仓库。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run build
+pnpm whoami --registry=https://registry.npmjs.org/
+pnpm publish --dry-run --access public
+pnpm publish --access public
+```
 
 ## Hotfix
 

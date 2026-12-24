@@ -4,7 +4,7 @@
 
 在 DeepSeek Harness 原生聊天里使用本机 [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) Agent。输入框左下角一个 Agent 菜单即可在 **DSH 原生**与支持 ACP v1 stdio 的 Agent 之间切换；消息、草稿、附件、停止按钮和会话列表继续使用 DSH。
 
-**环境要求：** DeepSeek Harness `>= 0.3.0-rc.4`、本机已有一个 ACP v1 stdio Agent；仅从源码构建时需要 Node.js `>= 22.15`。
+**环境要求：** DeepSeek Harness `^0.3.0-rc.4` 或 `0.4.0-alpha.1`、本机已有一个 ACP v1 stdio Agent；仅从源码构建插件时需要 Node.js `>= 22.15`。
 
 ## 功能
 
@@ -20,7 +20,7 @@
 
 | 方式 | 操作 |
 | --- | --- |
-| npm（发布后） | `dsh plugin --profile <profile> add dsh-acp-switch`，或在**插件 → 添加插件**里填包名 |
+| npm 公共仓库（发布后） | `dsh plugin --profile <profile> add dsh-acp-switch`，或在**插件 → 添加插件**里填包名。通过 pnpm 发布的包包含预构建产物 |
 | 本地目录 | `dsh plugin --profile web add ./`，或在**插件 → 添加插件**里选目录 |
 | Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`（pnpm 11 需先放行构建脚本，再由 `prepare` 构建 `dist/`） |
 | 插件索引 | 在**发现 → 添加索引源**里填 `https://nateyip.github.io/dsh-acp-switch/index.json`，索引来自 [docs/index.json](docs/index.json) |
@@ -44,12 +44,16 @@
 - **指令：** 输入框行首输入 `/` 显示 **当前 Agent 名称 · Agent 指令** 分组，`/acp:` 过滤 Agent 指令；按发送键才会执行。断线或 Agent 未公布指令时该分组隐藏。
 - **模型：** 模型按钮跟随 ACP 会话的配置选项；推理强度按 Agent 返回的新配置走，切回原生会恢复本会话先前的模型，DSH 全局默认值不变。
 - **会话与文件：** 每个 DSH 会话 + Agent + 工作目录组合保留自己的 ACP 上下文。文本上限 256 KB，图片和二进制各 10 MB，音频 25 MB，每轮合计 40 MB。本地会话标题可查看只读回放，**加载** 请求远端回放，**恢复** 只接续上下文，不会向 DSH 历史补写旧消息。
+- **多根工作区：** 使用该会话的本地工作目录。调整工作区目录顺序不会把会话切到另一目录，也不会自动将其他根目录加入 ACP 的访问范围。
+- **空闲回收：** 逐个 Agent 和工作目录计时，默认空闲 15 分钟后退出进程。在 **插件设置 → 通用偏好** 中可设为 1–1440 分钟，0 表示禁用。运行任务、审批、登录和活动子任务会阻止回收。下次发送消息时尝试恢复原会话；若 Agent 不支持恢复或加载，仍有会话的进程会保留。
 - 插件将配置存入 `agents.json`，会话、事件与回放存入 SQLite，目录为 `DSH_HOME/acp-switch`（默认 `~/.dsh/acp-switch`）。凭据保存在系统钥匙串中。
+- **可选钥匙串：** 缺少 `@napi-rs/keyring` 或系统钥匙串不可用时，无需钥匙串的 Agent 仍可使用。需要已保存凭据的 Agent 会停止启动并提示错误，不会回退到明文配置或同名环境变量。
 - [本地 HTTP 网关](docs/local-agent-gateway.md) 在 **插件设置** 手动开启后仅本次运行监听 `127.0.0.1`，默认端口 `39100`。修改端口并保存后，下次启动网关生效。由环境变量管理时，此处只读。
 - **安全：** Agent 以当前系统用户权限运行，其自带工具可能独立于 DSH 权限设置。本机文件与终端操作默认关闭并逐次审批。不要在对话、启动参数或 JSON 中填写凭据，请用钥匙串。
 
 ## ACP v1 会话与任务
 
+- Agent 返回的正文和思考片段通过 DSH 原生流显示。工具和子任务活动通过 SSE 推送；菜单、审批和登录终端收到通知后按需读取。重连时从本地历史补齐活动。若通过反向代理访问 DSH，请关闭 `/api/acp-switch/stream` 的响应缓冲。
 - 在 **会话与登录** 中，支持改名的 Agent 会在本地和远端会话旁显示 **改名**。保存后显示 Agent 返回的标题。实时通知只在当前 ACP 会话显示，可关闭，不写入历史。
 - 同一 Agent 可以同时服务多个会话。停止只针对当前会话。若 Agent 迟迟不确认停止，插件会隔离该会话，其他会话继续运行。若无法恢复，可新建会话，或等其他任务完成后重连。
 - 展开工具调用可查看文件、Diff 和终端输出。标准允许与拒绝选项使用 DSH 审批卡，特殊选项保留 Agent 提供的全部选择。本机工具仍需单独开启并逐次审批。
@@ -65,23 +69,23 @@
 
 ## 参与开发
 
-需要 Node.js `22.19.0`（[.nvmrc](.nvmrc)）。在项目根目录执行：
+需要 Node.js `22.19.0`（[.nvmrc](.nvmrc)）和 `package.json` 固定的 pnpm 版本。使用 Corepack 时在项目根目录执行：
 
 ```sh
 nvm use
-npm ci
-npm run build
+corepack pnpm install --frozen-lockfile
+corepack pnpm run build
 ```
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run typecheck` | 严格检查源码、脚本和测试的 TypeScript 类型 |
-| `npm test` | 本地模拟 Agent 与临时目录测试；网关用例监听本机临时端口 |
-| `npm run build` | 先类型检查，再生成宿主 ESM `dist/index.js` 与前端模块 `dist/client.js` |
-| `npm run registry:update` | 从[官方目录](https://github.com/agentclientprotocol/registry)重新生成精简快照 |
-| `npm run icons:update` | 重新下载并清理官方图标，生成 `src/ui/icons.json` |
-| `npm run test:browser` | 设置 `DSH_TEST_URL` 或 `DSH_TEST_LOG` 后，用 Playwright 连接隔离的 DSH Web 实例 |
-| `npm pack` | 重新构建并生成可分发的 tarball |
+| `pnpm run typecheck` | 严格检查源码、脚本和测试的 TypeScript 类型 |
+| `pnpm test` | 本地模拟 Agent 与临时目录测试；网关用例监听本机临时端口 |
+| `pnpm run build` | 先类型检查，再生成宿主 ESM `dist/index.js` 与前端模块 `dist/client.js` |
+| `pnpm run registry:update` | 从[官方目录](https://github.com/agentclientprotocol/registry)重新生成精简快照 |
+| `pnpm run icons:update` | 重新下载并清理官方图标，生成 `src/ui/icons.json` |
+| `pnpm run test:browser` | 设置 `DSH_TEST_URL` 或 `DSH_TEST_LOG` 后，用 Playwright 连接隔离的 DSH Web 实例 |
+| `pnpm pack` | 重新构建并生成可分发的 tarball |
 
 ```text
 src/shared          RPC 类型、Zod 校验、事件与模型映射
@@ -97,14 +101,16 @@ React 和 UI 组件由运行中的 DSH 提供，不在本仓库安装。宿主�
 
 欢迎到 [NateYip/dsh-acp-switch](https://github.com/NateYip/dsh-acp-switch) 提 issue 和 PR。分支命名、Gitflow、合并权限和发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 前：
 
-1. 跑通 `npm run typecheck`、`npm test` 和 `npm run build`。
+1. 跑通 `pnpm run typecheck`、`pnpm test` 和 `pnpm run build`。
 2. 改动安装、使用或开发步骤时，同步维护 [README.md](.github/README.md) 与 [README.zh-CN.md](README.zh-CN.md)。
 3. 发布前用相应脚本重新生成 [src/registry.json](src/registry.json) 与 [src/ui/icons.json](src/ui/icons.json) 并检查差异；官方图标经白名单清理后以内联 SVG 打包，因为 DSH Web 的 CSP 不允许加载远程图片。
-4. 展示元信息或版本变化时，更新 [locale/en.json](locale/en.json)、[locale/zh.json](locale/zh.json) 和 [docs/index.json](docs/index.json)，再用 `npm pack --dry-run` 核对文件列表。
+4. 展示元信息或版本变化时，更新 [locale/en.json](locale/en.json)、[locale/zh.json](locale/zh.json) 和 [docs/index.json](docs/index.json)，再用 `pnpm pack --dry-run` 核对文件列表。
 5. 不要提交凭据、令牌或个人路径；保留 owner 校验与审批流程。
 
 ## 许可
 
+插件源码遵循 [MIT 许可](LICENSE)。
+
 交互式登录使用随包附带的 [xterm.js](https://github.com/xtermjs/xterm.js)，遵循 [MIT 许可](docs/xterm-LICENSE.txt)。
 
-随包附带的目录快照与官方图标来自 [ACP Registry](https://github.com/agentclientprotocol/registry)，遵循 [Apache-2.0](docs/Apache-2.0.txt)。插件源码尚未声明许可，若要作为开源项目被复用，请先补一份 `LICENSE`。
+随包附带的目录快照与官方图标来自 [ACP Registry](https://github.com/agentclientprotocol/registry)，遵循 [Apache-2.0](docs/Apache-2.0.txt)。

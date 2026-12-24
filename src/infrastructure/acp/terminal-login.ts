@@ -53,8 +53,8 @@ export function loginArgs(method: AuthMethodTerminal) {
   return { args, env }
 }
 
-// Keystrokes go straight to the PTY. A bounded, single-reader buffer is
-// drained on each poll and is never persisted in the chat or replay log.
+// Signal readiness only. Neither the login ID nor PTY data goes on the
+// shared stream; only the initiating reader can drain the private buffer.
 export class TerminalLogin {
   readonly id = randomUUID()
   private abort = new AbortController()
@@ -65,13 +65,14 @@ export class TerminalLogin {
   constructor(
     readonly session: string,
     private expired: () => void,
+    private readable: () => void,
   ) {}
-  private heartbeat() {
+  private expireAfter(ms: number) {
     clearTimeout(this.timer)
     this.timer = setTimeout(() => {
       this.close()
       this.expired()
-    }, 60000)
+    }, ms)
     this.timer.unref()
   }
   async start(
@@ -90,7 +91,7 @@ export class TerminalLogin {
         .filter((k) => !Object.hasOwn(configured, k))
         .map((k) => [k, undefined]),
     )
-    this.heartbeat()
+    this.expireAfter(60000)
     const pty = await provider.spawnTerminal({
       argv: [command, ...base, ...args],
       cwd,
@@ -108,25 +109,34 @@ export class TerminalLogin {
     this.pty = pty
     pty.output.setEncoding('utf8')
     pty.output.on('data', (s: string) => {
+      if (this.abort.signal.aborted) return
+      const wasEmpty = !this.output
       this.output = (this.output + s).slice(-262144)
+      if (wasEmpty) this.readable()
     })
     pty.output.on('error', () => {
       this.status = 'failed'
+      this.readable()
     })
-    void pty.done.then(
-      (result) => {
-        if (this.status === 'running')
-          this.status =
-            result.exitCode === 0 && !result.signal ? 'success' : 'failed'
-      },
-      () => {
-        this.status = 'failed'
-      },
-    )
+    void pty.done
+      .then(
+        (result) => {
+          if (this.status === 'running')
+            this.status =
+              result.exitCode === 0 && !result.signal ? 'success' : 'failed'
+        },
+        () => {
+          this.status = 'failed'
+        },
+      )
+      .then(() => {
+        if (!this.abort.signal.aborted) this.readable()
+      })
   }
   async exchange(input?: string, cols?: number) {
     check(this.pty && !this.abort.signal.aborted, 'error.loginEnded')
-    this.heartbeat()
+    // An interactive browser sign-in can be silent for several minutes.
+    this.expireAfter(600000)
     if (this.status === 'running') {
       if (cols) await this.pty.resize(cols, 20)
       if (input) await this.pty.write(input)
@@ -140,6 +150,7 @@ export class TerminalLogin {
     this.abort.abort()
     clearTimeout(this.timer)
     this.output = ''
+    this.readable()
     if (this.pty && this.status !== 'success')
       void this.pty.terminate().catch(() => {})
   }

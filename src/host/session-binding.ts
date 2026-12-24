@@ -1,19 +1,29 @@
 import { randomUUID } from 'node:crypto'
 import { problem, check } from '../shared/check.js'
 import type { Payload } from '../shared/contracts.js'
-import { resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import type { Host, Agent, ExternalRequest } from './dsh.js'
 import type { Chat, Answer } from '../shared/events.js'
 import type { Service } from '../core/service.js'
 export const provider = 'acp-switch'
 export const localRoot = (ctx: Host, agent: Agent, locale?: string) => {
+  // DSH 0.4 environments can contain several directories. Reordering them
+  // does not move this Session or grant ACP access to the other directories.
+  const wd = ctx.workingDirectory
   check(
-    !ctx.workingDirectory.host(agent.session),
+    typeof wd.host === 'function' && wd.host(agent.session) == null,
     'error.localOnly',
     {},
     locale,
   )
-  return resolve(ctx.workingDirectory.get(agent.session))
+  const cwd = wd.get(agent.session)
+  check(
+    typeof cwd === 'string' && isAbsolute(cwd) && !cwd.includes('\0'),
+    'error.missingCwd',
+    {},
+    locale,
+  )
+  return resolve(cwd)
 }
 
 export class SessionBinding {
@@ -153,7 +163,9 @@ export class SessionBinding {
           ? saved
           : original?.provider !== provider && original?.model
             ? original
-            : this.ctx.agentDefaultModel.currentSelection()
+            : this.ctx.get?.('agentDefaultModel')?.currentSelection?.()
+      // Never switch away from native without a model we can restore.
+      check(previous, 'error.noSelection')
       if (!target) {
         if (prior || original?.provider === provider)
           agent.model.select(previous)

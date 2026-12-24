@@ -55,15 +55,21 @@ export class SessionService {
         live.login = undefined
         return { status: 'cancelled', output: '' }
       }
-      const result = await login.exchange(p.input, p.cols)
+      const result = await live.idle.run(() => login.exchange(p.input, p.cols))
       check(live.login === login, 'error.loginCancelled')
       if (result.status !== 'running') {
         login.close()
         live.login = undefined
         if (result.status === 'success') {
-          live.close()
-          const connected = await this.agents.link(agent, dir).ready
-          connected.noticeKey = 'error.terminalComplete'
+          // Publish the replacement as one change. An intermediate offline
+          // snapshot would unmount the PTY before its final RPC returns.
+          live.close(false)
+          try {
+            const connected = await this.agents.link(agent, dir).ready
+            connected.noticeKey = 'error.terminalComplete'
+          } finally {
+            this.db.changed()
+          }
         }
       }
       return result
@@ -125,7 +131,7 @@ export class SessionService {
           ),
         'error.connect',
       )
-      return live.startLogin(p)
+      return live.idle.run(() => live.startLogin(p))
     }
     check(!live?.login || method === 'disconnect', 'error.finishLogin')
     if (row && method !== 'rename')
@@ -137,7 +143,7 @@ export class SessionService {
       )
       busy.set(row.id, { configuring: true })
       try {
-        await live.configure(row.sid, p)
+        await live.idle.run(() => live.configure(row.sid, p))
       } finally {
         busy.delete(row.id)
       }
@@ -157,6 +163,7 @@ export class SessionService {
     const l = await this.agents.link(agent, dir).ready
     switch (method) {
       case 'connect':
+        l.idle.touch()
         return l.info
       case 'login':
         check(

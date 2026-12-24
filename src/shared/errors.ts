@@ -110,6 +110,8 @@ export const zh = {
   'error.addAgent': '请先添加 Agent',
   'error.envName': '环境变量名无效',
   'error.keychainVariable': '请重新保存钥匙串变量 {name}',
+  'error.keychainUnavailable':
+    '系统钥匙串不可用。请检查钥匙串权限及可选依赖 @napi-rs/keyring。凭据不会改存到配置文件。',
   'error.absoluteCwd': '请填写绝对工作目录',
   'error.loginClosed': '登录终端已关闭',
   'error.disconnected': '会话已断开',
@@ -271,6 +273,8 @@ export const en = {
   'error.addAgent': 'Add an agent first',
   'error.envName': 'Invalid environment variable name',
   'error.keychainVariable': 'Save the keychain variable {name} again',
+  'error.keychainUnavailable':
+    'System keychain unavailable. Check keychain access and the optional @napi-rs/keyring package. Credentials will not be saved to the config file.',
   'error.absoluteCwd': 'Enter an absolute working directory path',
   'error.loginClosed': 'The sign-in terminal closed',
   'error.disconnected': 'Session disconnected',

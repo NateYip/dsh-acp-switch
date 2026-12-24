@@ -5,6 +5,7 @@ import type {
   PendingInteraction,
   UiContext,
 } from '../types.js'
+import { uiService } from './services.js'
 
 export const ACP_QUESTION_KIND = 'acp-question'
 
@@ -21,9 +22,10 @@ export function selectAcpQuestion({
 // Mirror each channel's active question into DSH's pending-interaction domain
 // so approvals take over the native composer slot outside the settings modal.
 export function createApprovalPublisher(ctx: UiContext) {
-  const publish = ctx.uiSession?.registerPendingInteraction<AcpPendingInteraction>(
-    () => 10,
-  )
+  const publish = uiService(
+    ctx,
+    'uiSession',
+  )?.registerPendingInteraction?.<AcpPendingInteraction>(() => 10)
   const active = new Map<string, { id: string; remove: Listener }>()
   const clear = (session: string) => {
     const prior = active.get(session)

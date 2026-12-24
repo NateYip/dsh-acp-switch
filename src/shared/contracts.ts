@@ -47,6 +47,7 @@ const schemas = {
     previous: preferenceSchema,
   }),
   menu: session.extend({
+    streamId: z.uuid().optional(),
     locale: z.enum(['zh', 'en']).optional(),
     manage: z.boolean().optional(),
     commandRevision: id.nullish(),

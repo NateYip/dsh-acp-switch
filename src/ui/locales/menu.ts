@@ -8,6 +8,8 @@ export const zh = {
   'menu.edit': '编辑 Agent',
   'menu.switch': '切换 Agent · {name}',
   'menu.connecting': '连接中…',
+  'menu.streamUnavailable':
+    'ACP 实时连接已关闭，审批和工具状态可能未更新。请重新加载页面。',
   'menu.dismissError': '关闭提示',
   'menu.propose': '添加或使用 {name}',
   'menu.choose': '选择 ACP Agent',
@@ -27,6 +29,8 @@ export const en = {
   'menu.edit': 'Edit agent',
   'menu.switch': 'Switch agent · {name}',
   'menu.connecting': 'Connecting…',
+  'menu.streamUnavailable':
+    'ACP live updates stopped. Reload the page to refresh approvals and tool activity.',
   'menu.dismissError': 'Dismiss alert',
   'menu.propose': 'Add or use {name}',
   'menu.choose': 'Choose an ACP agent',

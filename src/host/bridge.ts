@@ -94,6 +94,7 @@ export class NativeBridge extends SessionBinding {
     ctx.on(
       'agent/status',
       ({ agent, status }) => {
+        this.db.changed(agent.id)
         if (status === 'idle') {
           this.steps.delete(agent.id)
           for (const req of this.external.values())
@@ -240,7 +241,7 @@ export class NativeBridge extends SessionBinding {
       const selected = this.current(p.session)
       const live = this.ctx.agents.get(p.session)
       const cwd = live
-        ? this.ctx.workingDirectory.get(live.session)
+        ? localRoot(this.ctx, live, p.locale)
         : (p.cwd ?? selected?.cwd)
       const agent = p.agent || selected?.agent
       const pending = this.connecting.get(p.session)
@@ -253,7 +254,7 @@ export class NativeBridge extends SessionBinding {
           : null
       const state = selected && selectedLink?.sessions.get(selected.sid)
       const commandRevision = state?.commandRevision ?? null
-      const local = p.manage
+      const local = p.manage && cwd
         ? this.service.db.list(cwd).filter((c) => c.agent === agent)
         : []
       const turnVersions = this.db.turnVersions(p.session)
@@ -360,6 +361,7 @@ export class NativeBridge extends SessionBinding {
     this.steps.delete(session)
 
     this.streaming.set(session, step.turn)
+    this.db.changed(session)
     try {
       yield* streamStep(this, session, step)
     } catch (e) {
@@ -368,6 +370,7 @@ export class NativeBridge extends SessionBinding {
       throw e
     } finally {
       this.streaming.delete(session)
+      this.db.changed(session)
     }
   }
 }

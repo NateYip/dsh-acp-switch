@@ -23,6 +23,7 @@ export function registerRpc(
     action: Payload<'gateway'>['action'],
   ) => Promise<string | undefined>,
   preferences: PreferenceStore,
+  watch?: (streamId: string, session: string) => void,
 ) {
   let updates: Updates | undefined
   ctx.connection.rpc.handle(
@@ -33,6 +34,8 @@ export function registerRpc(
       try {
         signal.throwIfAborted()
         const call = parseCall(method, data)
+        if (call[0] === 'menu' && call[1].streamId)
+          watch?.(call[1].streamId, call[1].session)
         let value: unknown
         if (call[0] === 'updates') {
           updates ??= new Updates(
@@ -56,6 +59,7 @@ export function registerRpc(
           const { next, previous } = call[1]
           if (next.defaultAgent) bridge.db.agent(next.defaultAgent)
           await preferences.save(next, previous)
+          bridge.service.setIdleReleaseMinutes(next.idleReleaseMinutes)
         } else if (call[0] === 'gateway') {
           value = await control(call[1].action)
         } else {
@@ -68,9 +72,37 @@ export function registerRpc(
           if (call[0] === 'menu')
             value = { ...(value as object), preferences: preferences.get() }
         }
+        switch (call[0]) {
+          case 'add':
+          case 'addPreset':
+          case 'editAgent':
+          case 'removeAgent':
+          case 'secret':
+          case 'savePreferences':
+          case 'gateway':
+          case 'connect':
+          case 'login':
+          case 'logout':
+          case 'rename':
+          case 'forget':
+          case 'delete':
+          case 'close':
+          case 'new':
+          case 'open':
+            bridge.db.changed()
+            break
+          case 'bind':
+          case 'config':
+          case 'dismiss':
+          case 'dismissNotice':
+          case 'cancelChild':
+            bridge.db.changed(call[1].session)
+        }
         return { ok: true, value: JSON.parse(JSON.stringify(value ?? null)) }
       } catch (e) {
         const code = codeOf(e)
+        if (code === 'acp/keychainUnavailable')
+          return failure(problem('error.keychainUnavailable'))
         if (method === 'secret') return failure(problem('error.keychain'))
         if (method === 'loginIO')
           return failure(problem('error.terminalUnavailable'))

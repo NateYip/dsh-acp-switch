@@ -2,7 +2,7 @@ import type { ComponentType } from 'react'
 import type { LocaleService, DisplayText } from './locales/index.js'
 import type { AgentInput } from '../shared/schemas.js'
 import type { Method, Params, Results, RpcResult } from '../shared/contracts.js'
-import type { Menu, Chat, FileItem } from '../shared/events.js'
+import type { Menu, Chat, FileItem, LiveFrame } from '../shared/events.js'
 import type { Catalog, Selection } from '../shared/model-options.js'
 
 export type View = 'browse' | 'manage' | 'manual' | 'edit'
@@ -10,6 +10,8 @@ export type FormDefaults = Partial<AgentInput> & { query?: string }
 export type State = Partial<Menu> &
   Pick<Menu, 'agents' | 'questions'> & {
     session: string
+    streamId?: string
+    streamClosed?: boolean
     page?: View | null
     manage?: boolean
     managed?: string | null
@@ -47,6 +49,8 @@ export interface Channel {
   close(): void
   refresh(): Promise<void>
   subscribe(listener: Listener): Listener
+  onFrame(listener: (frame: LiveFrame) => void): Listener
+  receiveFrame(frame: LiveFrame): void
   watchCommands(listener: Listener): Listener
   directory(): Directory
   run: Run
@@ -226,13 +230,33 @@ export type ComposerProps = {
   renderFactorySlot?: import('./adapters/approval.js').RenderApproval
 }
 export type FileReference = FileItem & { session: string }
+type DirectoryProjection = { workingDirectory?: unknown }
+export type UiService =
+  | 'uiConversation'
+  | 'uiSession'
+  | 'modelDirectories'
+  | 'sidebarRight'
+  | 'inputTriggers'
 export interface UiContext {
   get?(name: 'pluginNavigation'): { openBundle(name: string): void } | undefined
+  get?<K extends UiService>(name: K): UiContext[K] | undefined
+  inject(names: string[], apply: (scope: UiContext) => void): void
   locale: LocaleService
-  modelDirectories: { directoryFor(session: string): Directory }
+  modelDirectories?: { directoryFor(session: string): Directory }
   sessions: {
-    list: { getSnapshot(): { byId: Record<string, { cwd?: string }> } }
-    binding(session: string): { ctx: unknown }
+    list: {
+      getSnapshot(): {
+        byId: Record<string, { cwd?: string; projectionValues?: DirectoryProjection }>
+        projectionsBySession?: Record<string, { values?: DirectoryProjection }>
+      }
+    }
+    binding(session: string): {
+      ctx: unknown
+      session: {
+        workingDirectory?(): string | undefined
+        projections: { faceOf(key: string): { getSnapshot(): unknown } }
+      }
+    } | undefined
   }
   uiConversation?: {
     events: {
@@ -251,7 +275,7 @@ export interface UiContext {
       set(id: string, v?: Block): void
     }
   }
-  sidebarRight: {
+  sidebarRight?: {
     openResource(address: string, options?: { params: { line: number } }): void
   }
   inputTriggers: {
@@ -266,6 +290,10 @@ export interface UiContext {
   }
   effect(fn: () => Listener, label: string): void
   connection: {
+    generation?: {
+      getSnapshot(): number | undefined
+      subscribe(listener: Listener): Listener
+    }
     rpc: {
       call<K extends Method>(
         path: string,

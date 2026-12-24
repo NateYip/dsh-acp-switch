@@ -20,6 +20,7 @@ interface Pending {
   finish: (value: Response) => void
 }
 export class Interactions {
+  constructor(private changed?: () => void) {}
   pending = new Map<string, Pending>()
   urls = new Map<string, string | undefined>()
   items() {
@@ -105,9 +106,11 @@ export class Interactions {
       const finish = (v: Response) => {
         signal?.removeEventListener('abort', cancel)
         this.pending.delete(id)
+        this.changed?.()
         resolve(v)
       }
       this.pending.set(id, { item, flags, validate, finish })
+      this.changed?.()
       if (signal?.aborted) cancel()
       else signal?.addEventListener('abort', cancel, { once: true })
     })

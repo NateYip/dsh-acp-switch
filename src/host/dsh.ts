@@ -4,7 +4,7 @@ import type { Selection } from '../shared/model-options.js'
 import type { Suggestions } from '../infrastructure/discovery.js'
 import type { Adapter } from './stream-adapter.js'
 
-// Minimal surface consumed from the DSH 0.3 host. The plugin is loaded by
+// Minimal surface shared by DSH 0.3 and 0.4. The plugin is loaded by
 // Cordis, so none of the desktop application's modules are imported at runtime.
 export type SignalHandler = (
   method: string,
@@ -52,10 +52,37 @@ interface Hooks {
   'agent/status': { agent: Agent; status: string }
   'agent/disposed': { agent: Agent }
 }
+export interface OptionalServices {
+  configEditor: ReturnType<
+    NonNullable<import('./preferences.js').PreferenceContext['get']>
+  >
+  pluginManager: import('./updates.js').UpdateManager
+  subprocess: import('../infrastructure/acp/terminal-login.js').TerminalProvider
+  agentDefaultModel: { currentSelection(): Selection }
+  attachments: {
+    readImage(
+      ref: Attachment,
+      signal: AbortSignal,
+    ): Promise<{ data: Uint8Array }>
+    fileHostPath(ref: Attachment): string | undefined
+  }
+}
 export interface Host {
-  get?(name: 'configEditor'): ReturnType<NonNullable<import('./preferences.js').PreferenceContext['get']>>
-  get?(name: 'pluginManager'): import('./updates.js').UpdateManager | undefined
-  subprocess?: import('../infrastructure/acp/terminal-login.js').TerminalProvider
+  webServer: {
+    register(route: {
+      kind: 'exact'
+      path: string
+      auth: 'required'
+      resource: (
+        request: Request,
+        peer?: { principal: { kind: string }; signal: AbortSignal },
+      ) => Promise<Response>
+    }): () => void
+  }
+  get?<K extends keyof OptionalServices>(
+    name: K,
+  ): OptionalServices[K] | undefined
+  inject(names: ['tools'], apply: (scope: Pick<Host, 'tools'>) => void): void
   llm: { registerAdapter(providers: string[], adapter: Adapter): void }
   tools: { register(tool: ReturnType<Suggestions['tool']>): void }
   on<K extends keyof Hooks>(
@@ -72,17 +99,9 @@ export interface Host {
       title: string
     }): Promise<{ title: string; seq: number }>
   }
-  agentDefaultModel: { currentSelection(): Selection }
   workingDirectory: {
     host(s: Agent['session']): unknown
     get(s: Agent['session']): string
-  }
-  attachments: {
-    readImage(
-      ref: Attachment,
-      signal: AbortSignal,
-    ): Promise<{ data: Uint8Array }>
-    fileHostPath(ref: Attachment): string | undefined
   }
   connection: { rpc: { handle(path: string, fn: SignalHandler): void } }
   effect(fn: () => () => Promise<void>, name: string): void

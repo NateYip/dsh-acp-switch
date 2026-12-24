@@ -1,6 +1,7 @@
 import type { Host } from './dsh.js'
 import type { Server } from 'node:http'
 import { registerRpc } from './rpc.js'
+import { registerLive } from './live.js'
 import {
   Config,
   createPreferences,
@@ -21,21 +22,20 @@ export const inject = [
   'webServer',
   'llm',
   'agents',
-  'attachments',
   'workingDirectory',
   'sessionController',
-  'agentDefaultModel',
-  'tools',
-  'subprocess',
 ]
 export function apply(ctx: Host & PreferenceContext, config = Config({})) {
   const preferences = createPreferences(ctx, config)
   const service = new Service(
     join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'acp-switch'),
-    ctx.subprocess,
+    ctx.get?.('subprocess'),
   )
+  service.setIdleReleaseMinutes(preferences.get().idleReleaseMinutes)
   const bridge = new NativeBridge(ctx, service)
-  ctx.tools.register(bridge.suggestions.tool())
+  ctx.inject(['tools'], (scope) => {
+    scope.tools.register(bridge.suggestions.tool())
+  })
   let server: Server | null | undefined, token: string | undefined
   const configured =
     process.env.EKO_GATEWAY_ENABLED != null || !!process.env.EKO_GATEWAY_TOKEN
@@ -87,9 +87,11 @@ export function apply(ctx: Host & PreferenceContext, config = Config({})) {
         ? { key: e.key, ...e.params }
         : { text: messageOf(e) }
   }
-  const disposeRpc = registerRpc(ctx, bridge, control, preferences)
+  const live = registerLive(ctx, service.db)
+  const disposeRpc = registerRpc(ctx, bridge, control, preferences, live.watch)
   ctx.effect(
     () => async () => {
+      live.dispose()
       disposeRpc()
       stop()
       await service.dispose()

@@ -42,6 +42,10 @@ export const zh = {
     '默认项在切换菜单中优先显示，并在未绑定时预选供管理。点击切换后才运行，不自动发送消息。',
   'plugin.children': '显示子 Agent 任务和活动',
   'plugin.usage': '显示上下文用量与费用',
+  'plugin.idle': '空闲进程回收时间（分钟）',
+  'plugin.idleHint':
+    '默认 15 分钟，填 0 关闭。运行中或等待审批、登录时不会回收。',
+  'plugin.idleInvalid': '请输入 0 至 1440 之间的整数。',
   'plugin.reset': '恢复默认值',
   'plugin.saved': '偏好已保存',
   'plugin.reload': '放弃更改并重新加载',
@@ -99,6 +103,10 @@ export const en = {
     'Listed first among ACP agents and preselected for management when no agent is connected. Select it to run it. No messages are sent automatically.',
   'plugin.children': 'Show subagent tasks and activity',
   'plugin.usage': 'Show context usage and cost',
+  'plugin.idle': 'Release idle agent processes after (minutes)',
+  'plugin.idleHint':
+    'Default: 15 minutes. Set to 0 to disable. Active tasks, approvals and sign-ins keep agents running.',
+  'plugin.idleInvalid': 'Enter a whole number between 0 and 1440.',
   'plugin.reset': 'Restore defaults',
   'plugin.saved': 'Preferences saved',
   'plugin.reload': 'Discard changes and reload',

@@ -11,8 +11,14 @@ import type {
   UiContext,
 } from './types.js'
 import type { Rpc } from '../shared/contracts.js'
+import type { LiveFrame } from '../shared/events.js'
 import { useData, useTurnEvents } from './hooks/use-session.js'
-import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   Button,
   Menu,
@@ -41,29 +47,16 @@ import {
   selectAcpQuestion,
 } from './adapters/composer-approval.js'
 import { attachModels } from './adapters/model-directory.js'
+import { uiService } from './adapters/services.js'
 import css from './style.css'
 import globalCss from './global-agents.css'
 import { PluginSettings } from './components/plugin-settings.js'
 
-export const inject = [
-  'slots',
-  'locale',
-  'connection',
-  'sessions',
-  'conversation',
-  'uiConversation',
-  'uiSession',
-  'inputTriggers',
-  'sidebarRight',
-  'modelDirectories',
-]
+export const inject = ['slots', 'locale', 'connection']
 
 function ChatActivity({ bus, node, openFile }: ChatNodeProps) {
   const { turn, closed } = node.data
-  useEffect(() => {
-    void bus.refresh()
-  }, [bus, turn, closed])
-  const events = useTurnEvents(bus, turn, closed)
+  const events = useTurnEvents(bus, turn)
   return events.length ? (
     <div className="acp-ui acp-flow-activity">
       <Activity events={events} bus={bus} live={!closed} openFile={openFile} />
@@ -102,16 +95,56 @@ export function apply(ctx: UiContext) {
     return result.value
   }
   const channels = new Map<string, Channel>()
+  let streamId: string | undefined
+  let streamClosed = false
+  ctx.effect(() => {
+    const transport = (
+      window as Window & {
+        __DSH_TRANSPORT__?: { streamBaseUrl?: string }
+      }
+    ).__DSH_TRANSPORT__
+    const url = new URL(
+      'api/acp-switch/stream',
+      transport?.streamBaseUrl ?? document.baseURI,
+    )
+    function connect() {
+      const source = new EventSource(url, { withCredentials: true })
+      source.onmessage = ({ data }) => {
+        const frame = JSON.parse(data) as LiveFrame
+        if (frame.type === 'ready') {
+          streamId = frame.streamId
+          streamClosed = false
+        }
+        if ('session' in frame && frame.session)
+          channels.get(frame.session)?.receiveFrame(frame)
+        else for (const bus of channels.values()) bus.receiveFrame(frame)
+      }
+      source.onerror = () => {
+        // EventSource retries transient failures itself. A rejected HTTP
+        // response is terminal; retry it when DSH has a new connection.
+        if (source.readyState !== EventSource.CLOSED) return
+        streamClosed = true
+        streamId = undefined
+        for (const bus of channels.values()) bus.update({ streamClosed: true })
+      }
+      return source
+    }
+    let stream = connect()
+    const generation = ctx.connection.generation
+    const stop = generation?.subscribe(() => {
+      if (
+        generation.getSnapshot() !== undefined &&
+        stream.readyState === EventSource.CLOSED
+      )
+        stream = connect()
+    })
+    return () => {
+      stop?.()
+      stream.close()
+    }
+  }, 'ACP live activity')
   const updates = createUpdates(rpc)
   ctx.effect(updates.start, 'ACP update status')
-  const cleanups: Listener[] = []
-  const approvals = createApprovalPublisher(ctx)
-  ctx.effect(() => {
-    return () => {
-      for (const stop of cleanups.splice(0)) stop()
-      approvals.dispose()
-    }
-  }, 'ACP approvals')
   ctx.effect(
     () =>
       installLocale(ctx.locale, () =>
@@ -119,15 +152,6 @@ export function apply(ctx: UiContext) {
       ),
     'ACP translations',
   )
-  function inject(session: string) {
-    if (!channels.has(session)) {
-      const bus = channel(ctx, session, rpc)
-      channels.set(session, bus)
-      cleanups.push(approvals.track(session, bus))
-    }
-    return { bus: channels.get(session)! }
-  }
-  registerSources(ctx, (id) => inject(id).bus)
   ctx.slots.inject('plugins.bundle.config', () =>
     ctx.slots.register(
       {
@@ -144,9 +168,47 @@ export function apply(ctx: UiContext) {
     document.head.append(style)
     return () => style.remove()
   }, 'ACP styles')
-  if (ctx.uiConversation) {
+  // Settings stay usable when the conversation plugin is absent or reloading.
+  ctx.inject(['sessions', 'conversation'], (scope) => {
+    mountConversation(scope, updates, channels, (session) => {
+      const bus = channel(scope, session, rpc, streamId)
+      if (streamClosed) bus.update({ streamClosed })
+      return bus
+    })
+  })
+}
+
+function mountConversation(
+  ctx: UiContext,
+  updates: Updates,
+  channels: Map<string, Channel>,
+  createChannel: (session: string) => Channel,
+) {
+  const cleanups: Listener[] = []
+  const approvals = createApprovalPublisher(ctx)
+  ctx.effect(() => {
+    return () => {
+      for (const stop of cleanups.splice(0)) stop()
+      approvals.dispose()
+      channels.clear()
+    }
+  }, 'ACP approvals')
+  function inject(session: string) {
+    if (!channels.has(session)) {
+      const bus = createChannel(session)
+      channels.set(session, bus)
+      cleanups.push(approvals.track(session, bus))
+    }
+    return { bus: channels.get(session)! }
+  }
+  ctx.inject(['inputTriggers'], (scope) => {
+    if (typeof scope.inputTriggers.registerSource === 'function')
+      registerSources(scope, (id) => inject(id).bus)
+  })
+  const conversation = uiService(ctx, 'uiConversation')
+  if (typeof conversation?.events?.register === 'function') {
     ctx.effect(
-      () => ctx.uiConversation!.events.register(acpActivityDefinition),
+      () => conversation.events.register(acpActivityDefinition),
       'ACP chat activity node',
     )
     ctx.slots.inject('conversation.chat.node', () =>
@@ -349,6 +411,18 @@ function Approval({
 }: Props & { renderFactorySlot?: RenderApproval; showQuestion?: boolean }) {
   const q = showQuestion ? s.questions[0] : undefined
   const proposal = s.proposal
+  useEffect(() => {
+    if (!proposal) return
+    const timer = setTimeout(
+      () => {
+        if (bus.get().proposal?.id === proposal.id)
+          bus.update({ proposal: null })
+      },
+      Math.max(0, proposal.expires - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [bus, proposal])
+  const unavailable = s.streamClosed && (s.selected || s.manage)
   const dismiss = () =>
     bus
       .request('dismiss', { proposal: proposal!.id })
@@ -357,6 +431,7 @@ function Approval({
       )
   if (
     !q &&
+    !unavailable &&
     !s.error &&
     (!proposal || s.manage) &&
     !s.notices?.length &&
@@ -365,6 +440,7 @@ function Approval({
     return null
   return (
     <div className="acp-ui acp-approval">
+      {unavailable && <small role="alert">{t('menu.streamUnavailable')}</small>}
       {s.error && (
         <div className="acp-line acp-error" role="alert">
           <span className="acp-grow">{display(s.error)}</span>

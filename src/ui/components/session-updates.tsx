@@ -8,6 +8,7 @@ import type { Child, StoredEvent } from '../../shared/events.js'
 import type { Channel, Props } from '../types.js'
 import { Transcript } from './messages.js'
 import { transcripts } from '../adapters/project-events.js'
+import { followActivity } from '../api/activity.js'
 
 function ChildLog({
   bus,
@@ -21,34 +22,16 @@ function ChildLog({
   const [events, set] = useState<StoredEvent[]>([])
   const [failed, error] = useState(false)
   useEffect(() => {
-    let stale = false,
-      timer: ReturnType<typeof setTimeout>,
-      after = 0
-    async function read() {
-      try {
-        const result = await bus.request('childEvents', {
-          id,
-          childId: child.id,
-          after,
-        })
-        if (stale) return
-        error(false)
-        const page = transcripts(result.events).children.get(child.id)
+    set([])
+    return followActivity(
+      bus,
+      { id, childId: child.id },
+      (events) => {
+        const page = transcripts(events).children.get(child.id)
         if (page?.length) set((old) => [...old, ...page])
-        after = result.after
-        timer = setTimeout(read, result.more ? 0 : 1200)
-      } catch {
-        if (!stale) {
-          error(true)
-          timer = setTimeout(read, 3000)
-        }
-      }
-    }
-    void read()
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
+      },
+      error,
+    )
   }, [bus, id, child.id])
   return (
     <>
