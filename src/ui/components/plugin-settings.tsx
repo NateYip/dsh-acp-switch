@@ -270,7 +270,7 @@ export function PluginSettings({ ctx, rpc, updates }: { ctx: UiContext; rpc: Rpc
       )}
       <a
         href={language() === 'zh'
-          ? 'https://github.com/NateYip/dsh-acp-switch/blob/main/README.zh-CN.md'
+          ? 'https://github.com/NateYip/dsh-acp-switch/blob/master/README.zh-CN.md'
           : 'https://github.com/NateYip/dsh-acp-switch#readme'}
         target="_blank"
         rel="noopener noreferrer"

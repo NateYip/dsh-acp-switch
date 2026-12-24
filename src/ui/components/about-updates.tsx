@@ -140,7 +140,7 @@ export function AboutUpdates({
         <a
           target="_blank"
           rel="noopener noreferrer"
-          href={`${repo}/commits/main/`}
+          href={`${repo}/commits/master/`}
         >
           {t('updates.log')}
         </a>

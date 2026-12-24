@@ -7,6 +7,7 @@ import type { Payload } from '../shared/contracts.js'
 import { newer, stable, type UpdateState } from '../shared/updates.js'
 
 const repo = 'NateYip/dsh-acp-switch'
+const branch = 'master'
 const day = 86400000
 const cache = z.object({
   auto: z.boolean(),
@@ -27,7 +28,7 @@ type Bundle = {
   name: string
 }
 export interface UpdateManager {
-  listBundles(options: { names: string[] }): Bundle[]
+  listBundles(options: { names: string[] }): Promise<Bundle[]> | Bundle[]
   listVersions(
     name: string,
     options: object,
@@ -59,11 +60,14 @@ function origin(bundle?: Bundle): UpdateState['source'] {
 }
 
 async function revision(signal: AbortSignal) {
-  // Check a single immutable revision, including when main moves between requests.
+  // Check a single immutable revision, including when master moves between requests.
   const head = await fetch(
-    `https://api.github.com/repos/${repo}/commits/main`,
+    `https://api.github.com/repos/${repo}/commits/${branch}`,
     {
-      headers: { Accept: 'application/vnd.github.sha' },
+      headers: {
+        Accept: 'application/vnd.github.sha',
+        'User-Agent': `${pkg.name}/${pkg.version}`,
+      },
       signal,
       redirect: 'error',
     },
@@ -79,7 +83,7 @@ async function github(signal: AbortSignal, pin: boolean) {
   // Rate-limited clients can still compare versions, but never install an unpinned ref.
   const commit = pin ? await revision(signal).catch(() => undefined) : undefined
   const response = await fetch(
-    `https://raw.githubusercontent.com/${repo}/${commit ?? 'main'}/package.json`,
+    `https://raw.githubusercontent.com/${repo}/${commit ?? branch}/package.json`,
     { signal, redirect: 'error' },
   )
   if (!response.ok) throw Error('GitHub')
@@ -126,9 +130,9 @@ export class Updates {
   }
   private async execute(request: Payload<'updates'>): Promise<UpdateState> {
     const manager = this.manager()
-    const bundle = manager
-      ?.listBundles({ names: [pkg.name] })
-      .find((b) => b.name === pkg.name)
+    const bundle = (await manager?.listBundles({ names: [pkg.name] }))?.find(
+      (b) => b.name === pkg.name,
+    )
     const source = origin(bundle)
     const current = bundle?.version ?? pkg.version
     const { action } = request
