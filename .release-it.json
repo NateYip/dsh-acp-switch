@@ -1,0 +1,18 @@
+{
+  "git": {
+    "requireUpstream": false,
+    "commit": false,
+    "push": false,
+    "tag": false,
+    "tagName": "v${version}",
+    "tagExclude": "v*-*"
+  },
+  "npm": false,
+  "plugins": {
+    "@release-it/conventional-changelog": {
+      "preset": { "name": "conventionalcommits", "bumpStrict": true },
+      "tagOpts": { "prefix": "v", "skipUnstable": true },
+      "infile": "CHANGELOG.md"
+    }
+  }
+}
