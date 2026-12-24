@@ -1,4 +1,5 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { randomUUID } from 'node:crypto'
@@ -6,7 +7,13 @@ import { AgentStore } from './agents.js'
 import { check } from '../../shared/check.js'
 import { z } from 'zod'
 import { draft } from '../../shared/schemas.js'
-import type { Chat, Binding, Event, StoredEvent } from '../../shared/events.js'
+import type {
+  Chat,
+  Binding,
+  Event,
+  StoredEvent,
+  LiveFrame,
+} from '../../shared/events.js'
 
 // The same plan, compaction or delegated conversation can continue after a
 // DSH turn ends. Keep patching the first native card for that ACP entity.
@@ -52,6 +59,10 @@ export type TitleListener = (
   source: TitleSource,
 ) => void
 export class Storage extends AgentStore {
+  readonly live = new EventEmitter<{ frame: [LiveFrame] }>()
+  changed(session?: string) {
+    this.live.emit('frame', { type: 'menu', session })
+  }
   private readonly db: DatabaseSync
   private statements = new Map<string, StatementSync>()
   private inTransaction = false
@@ -93,6 +104,7 @@ export class Storage extends AgentStore {
  `)
   }
   close() {
+    this.live.removeAllListeners()
     this.titleListeners.clear()
     this.statements.clear()
     this.db.close()
@@ -212,10 +224,13 @@ export class Storage extends AgentStore {
     this.prepare('DELETE FROM replay WHERE chat=?').run(id)
     events.forEach((event, i) => store.run(id, i + 1, cutoff, pack(event)))
   }
-  history(id: string, after = 0): StoredEvent[] {
-    const snapshot = this.prepare(
+  private replayTail(id: string) {
+    return this.prepare(
       'SELECT ordinal,cutoff FROM replay WHERE chat=? ORDER BY ordinal DESC LIMIT 1',
     ).get(id) as { ordinal: number; cutoff: number } | undefined
+  }
+  history(id: string, after = 0): StoredEvent[] {
+    const snapshot = this.replayTail(id)
     if (!snapshot) return this.events(id, after)
     const page = this.prepare(
       'SELECT ordinal,data FROM replay WHERE chat=? AND ordinal>? ORDER BY ordinal LIMIT 500',
@@ -326,15 +341,6 @@ export class Storage extends AgentStore {
     ).get(id ?? null, agent ?? null, cwd ?? null, sid ?? null)?.session as
       string | undefined
   }
-  trimTurnActivity(session: string, turn: number, seqs: readonly number[]) {
-    if (!seqs.length) return
-    this.transaction(() => {
-      const del = this.prepare(
-        'DELETE FROM turn_events WHERE session=? AND turn=? AND seq=?',
-      )
-      for (const seq of seqs) del.run(session, turn, seq)
-    })
-  }
   recordActivity(
     chat: string,
     event: Event,
@@ -350,7 +356,11 @@ export class Storage extends AgentStore {
         target = { session: String(prior.session), turn: Number(prior.turn) }
       }
     }
-    if (!target) return
+    if (!target) {
+      const session = this.linked(chat)
+      if (session) this.pushActivity(chat, event, seq, session)
+      return
+    }
     this.prepare('INSERT OR IGNORE INTO turn_events VALUES(?,?,?)').run(
       target.session,
       target.turn,
@@ -369,5 +379,29 @@ export class Storage extends AgentStore {
           seq,
         )
     }
+    this.pushActivity(chat, event, seq, target.session, target.turn)
+  }
+  private pushActivity(
+    chat: string,
+    event: Event,
+    seq: number,
+    session: string,
+    turn?: number,
+  ) {
+    const child = !!event.childId || event.sessionUpdate === 'subagent_update'
+    if (turn === undefined && !child) return
+    const tail = child && this.replayTail(chat)
+    this.live.emit('frame', {
+      type: 'activity',
+      session,
+      chat,
+      turn,
+      childSeq: child
+        ? tail
+          ? seq - tail.cutoff + tail.ordinal
+          : seq
+        : undefined,
+      event: { ...event, seq },
+    })
   }
 }

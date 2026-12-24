@@ -48,88 +48,135 @@ export class Adapter {
   }
 }
 
+type Part = (Block & { message?: string | null }) | 'boundary'
+
+// Tools are activity cards, not DSH tool requests. End the native block at
+// their boundary even if ACP reuses the same message ID on both sides.
+function nativePart(event: Event): Part | undefined {
+  if (event.childId) return
+  switch (event.sessionUpdate) {
+    case 'agent_message_chunk':
+    case 'agent_thought_chunk':
+      if (event.content.type !== 'text') return 'boundary'
+      return {
+        type:
+          event.sessionUpdate === 'agent_message_chunk' ? 'text' : 'reasoning',
+        text: event.content.text,
+        message: event.messageId,
+      }
+    case 'tool_call':
+    case 'tool_call_update':
+    case 'plan':
+    case 'plan_update':
+    case 'plan_removed':
+    case 'compaction_update':
+    case 'compaction_summary_chunk':
+    case 'session_message':
+    case 'session_message_chunk':
+      return 'boundary'
+  }
+}
+
+// Publish is synchronous: it can't wait for a slow DSH reader. Link appends
+// before publishing, so beyond the high water mark we only need two cursors.
+// Replay raw events (not session/load snapshots) without re-recording activity.
+function liveUpdates(bridge: NativeBridge, id: string) {
+  type Range = { from: number; to: number }
+  let pending: Range | undefined
+  let sink!: ReadableStreamDefaultController<Part | Range>
+  const flush = () => {
+    if (pending) sink.enqueue(pending)
+    pending = undefined
+  }
+  const reader = new ReadableStream<Part | Range>(
+    {
+      start(controller) {
+        sink = controller
+      },
+      pull: flush,
+    },
+    { highWaterMark: 32 },
+  ).getReader()
+  return {
+    write(part: Part, seq: number) {
+      if (pending) pending.to = seq
+      else if (sink.desiredSize === 0) pending = { from: seq, to: seq }
+      else sink.enqueue(part)
+    },
+    close() {
+      flush()
+      sink.close()
+    },
+    abort(reason: unknown) {
+      sink.error(reason)
+    },
+    async *read() {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) return
+        if (value === 'boundary' || 'type' in value) {
+          yield value
+          continue
+        }
+        let after = value.from - 1
+        while (after < value.to) {
+          const page = bridge.db.events(id, after)
+          if (!page.length) throw problem('error.missingSession')
+          for (const event of page) {
+            if (event.seq > value.to) throw problem('error.missingSession')
+            after = event.seq
+            const part = nativePart(event)
+            if (part) yield part
+            if (after === value.to) break
+          }
+        }
+      }
+    },
+  }
+}
+
 export async function* streamStep(
   bridge: NativeBridge,
   session: string,
   step: Step,
 ): AsyncGenerator<StreamEvent> {
   const { row, signal, request, turn } = step
-  type Chunk = Block & { message?: string | null; seq: number }
-  const seenTools = new Set<string>()
+  const updates = liveUpdates(bridge, row.id)
   const toolEvents: Event[] = []
-  let trailing: Chunk[] = []
-  let hadText = false
-  let done = false
+  let running = false
   const publish: Publish = (event, seq) => {
     const kind = event.sessionUpdate
     if (kind === 'tool_call' || kind === 'tool_call_update') {
       toolEvents.push(event)
     }
-    if (event.childId) {
-      bridge.db.recordActivity(row.id, event, seq, { session, turn })
-      return
-    }
-    if (kind === 'stop' && event.stopReason === 'end_turn') return
+    const part = nativePart(event)
+    if (running && part) updates.write(part, seq)
     if (
-      (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') &&
-      event.content.type === 'text'
-    ) {
-      if (kind === 'agent_message_chunk' && event.content.text.trim())
-        hadText = true
-      bridge.db.recordActivity(row.id, event, seq, { session, turn })
-      trailing.push({
-        type: kind === 'agent_message_chunk' ? 'text' : 'reasoning',
-        text: event.content.text,
-        message: event.messageId,
-        seq,
-      })
-      return
-    }
-    if (
+      event.childId ||
+      part === 'boundary' ||
+      (kind === 'stop' && event.stopReason !== 'end_turn') ||
       [
-        'tool_call',
-        'tool_call_update',
-        'plan',
-        'plan_update',
-        'plan_removed',
-        'compaction_update',
-        'compaction_summary_chunk',
-        'session_message',
-        'session_message_chunk',
         'subagent_update',
         'terminal',
         'notice',
-        'agent_message_chunk',
         'usage_update',
         'cancelling',
-        'stop',
-        'agent_thought_chunk',
       ].includes(kind)
     ) {
       bridge.db.recordActivity(row.id, event, seq, { session, turn })
-      if (kind === 'tool_call' || kind === 'tool_call_update') {
-        if (!seenTools.has(event.toolCallId)) {
-          seenTools.add(event.toolCallId)
-          trailing = []
-        }
-      } else if (
-        kind === 'plan' ||
-        kind === 'plan_update' ||
-        kind === 'compaction_update' ||
-        kind === 'compaction_summary_chunk' ||
-        kind === 'session_message' ||
-        kind === 'session_message_chunk' ||
-        kind === 'agent_message_chunk' ||
-        kind === 'agent_thought_chunk'
-      ) {
-        trailing = []
-      }
     }
   }
   const cancel = () => {
+    if (!running) return
+    running = false
+    updates.abort(signal.reason)
     bridge.service.cancel(row)
   }
-  signal.addEventListener('abort', cancel, { once: true })
+  const close = () => {
+    if (!running) return
+    running = false
+    updates.close()
+  }
   let task: Promise<Answer> | undefined
   let delivered: Answer | undefined
   let failure: unknown
@@ -154,6 +201,8 @@ export async function* streamStep(
     signal.throwIfAborted()
     tracker = await startTurnChanges(row.cwd).catch(() => undefined)
     signal.throwIfAborted()
+    signal.addEventListener('abort', cancel, { once: true })
+    running = true
     task = bridge.service.prompt(
       row.id,
       input,
@@ -162,44 +211,66 @@ export async function* streamStep(
       publish,
       request?.requestId,
     )
-    const result = await task
-    done = true
-    signal.throwIfAborted()
+    // Observe rejection immediately, but drain published deltas before
+    // propagating the failure. A cancelled reader never waits on the agent.
+    task.then(close, close)
+    let hadText = false
     let index = -1,
       block: Block | undefined,
       message: string | null | undefined
-    for (const part of trailing) {
+    for await (const part of updates.read()) {
       signal.throwIfAborted()
-      if (block?.type !== part.type || message !== part.message) {
-        if (block) yield { type: 'block-end', index, block }
-        block = { type: part.type, text: '' }
+      if (part !== 'boundary' && !part.text) continue
+      if (
+        block &&
+        (part === 'boundary' ||
+          block.type !== part.type ||
+          message !== part.message)
+      ) {
+        yield { type: 'block-end', index, block }
+        signal.throwIfAborted()
+        block = undefined
+      }
+      if (part === 'boundary') continue
+      const { type, text } = part
+      if (!hadText && type === 'text' && text.trim()) hadText = true
+      if (!block) {
+        block = { type, text: '' }
         message = part.message
-        yield { type: 'block-start', index: ++index, blockType: part.type }
+        yield { type: 'block-start', index: ++index, blockType: type }
+        signal.throwIfAborted()
       }
-      block.text += part.text
+      block.text += text
       yield {
-        type: part.type === 'text' ? 'text-delta' : 'reasoning-delta',
+        type: type === 'text' ? 'text-delta' : 'reasoning-delta',
         index,
-        text: part.text,
+        text,
       }
+      signal.throwIfAborted()
     }
+    signal.throwIfAborted()
     if (block) yield { type: 'block-end', index, block }
+    signal.throwIfAborted()
+    const result = await task
+    signal.throwIfAborted()
     if (
-      (!block || block.type === 'reasoning') &&
-      (!hadText || result.stopReason !== 'end_turn')
+      !hadText ||
+      (block?.type !== 'text' && result.stopReason !== 'end_turn')
     ) {
       const text =
         result.stopReason === 'end_turn'
           ? formatMessage('error.turnEnd', {}, bridge.locale(session))
           : 'ACP · ' + result.stopReason
       yield { type: 'block-start', index: ++index, blockType: 'text' }
+      signal.throwIfAborted()
       yield { type: 'text-delta', index, text }
+      signal.throwIfAborted()
       yield { type: 'block-end', index, block: { type: 'text', text } }
     }
     signal.throwIfAborted()
     await recordChanges()
-    // Keep the timeline copy through the last block. Consumers may stop
-    // iterating at finish rather than requesting another event.
+    signal.throwIfAborted()
+    // Consumers may stop iterating at finish.
     delivered = result
     yield {
       type: 'finish',
@@ -214,17 +285,12 @@ export async function* streamStep(
     throw e
   } finally {
     signal.removeEventListener('abort', cancel)
-    if (task && !done) cancel()
-    if (task) await recordChanges()
-    else await tracker?.dispose().catch(() => {})
+    if (task) {
+      cancel()
+      await recordChanges()
+    } else await tracker?.dispose().catch(() => {})
     if (delivered && !signal.aborted) {
       request?.resolve(delivered)
-      if (trailing.length)
-        bridge.db.trimTurnActivity(
-          session,
-          turn,
-          trailing.map((part) => part.seq),
-        )
     } else {
       request?.reject(
         failure ?? signal.reason ?? problem('error.gatewayIncomplete'),

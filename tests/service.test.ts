@@ -221,6 +221,7 @@ test('untrusted DSH peer denied before reading state', async () => {
     fakeHost({
       tools: { register() {} },
       llm: { registerAdapter() {} },
+      webServer: { register: () => () => {} },
       on() {},
       connection: { rpc: { handle: (_, h) => (handle = h) } },
       effect: (f) => (dispose = f()),

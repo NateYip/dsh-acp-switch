@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore, useRef } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { followActivity } from '../api/activity.js'
 import type { StoredEvent } from '../../shared/events.js'
 import type { Channel, State } from '../types.js'
 
@@ -22,67 +23,20 @@ export function usePreference(
   })
 }
 
-export function useTurnEvents(bus: Channel, number: number, closed: boolean) {
+export function useTurnEvents(bus: Channel, number: number) {
   const [events, setEvents] = useState<StoredEvent[]>([])
-  const cursor = useRef(0)
-  const version = useSyncExternalStore(bus.subscribe, () =>
-    closed
-      ? bus.get().turnVersions?.[number]
-      : bus.get().turns?.includes(number),
+  const present = useSyncExternalStore(bus.subscribe, () =>
+    Boolean(bus.get().turnVersions?.[number]),
   )
   useEffect(() => {
-    cursor.current = 0
     setEvents([])
-  }, [bus, number])
-  useEffect(() => {
-    if (!version) {
-      if (closed) {
-        cursor.current = 0
-        setEvents([])
-      }
-      return
-    }
-    let stale = false,
-      timer: ReturnType<typeof setTimeout> | undefined
-    async function reloadClosed() {
-      try {
-        const all: StoredEvent[] = []
-        let after = 0
-        while (!stale) {
-          const page = await bus.request('turn', { turn: number, after })
-          if (stale) return
-          all.push(...page)
-          if (page.length < 100) break
-          after = page.at(-1)!.seq
-        }
-        if (stale) return
-        cursor.current = all.at(-1)?.seq ?? 0
-        setEvents(all)
-      } catch {
-        if (!stale) timer = setTimeout(reloadClosed, 1500)
-      }
-    }
-    async function readLive() {
-      try {
-        const page = await bus.request('turn', {
-          turn: number,
-          after: cursor.current,
-        })
-        if (stale) return
-        if (page.length) {
-          cursor.current = page.at(-1)!.seq
-          setEvents((items) => [...items, ...page])
-        }
-        timer = setTimeout(readLive, page.length === 100 ? 0 : 150)
-      } catch {
-        if (!stale) timer = setTimeout(readLive, 1500)
-      }
-    }
-    void (closed ? reloadClosed() : readLive())
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [bus, number, closed, version])
-  return events
+    if (!present) return
+    return followActivity(
+      bus,
+      { turn: number },
+      (page) => setEvents((items) => [...items, ...page]),
+      () => {},
+    )
+  }, [bus, number, present])
+  return present ? events : []
 }

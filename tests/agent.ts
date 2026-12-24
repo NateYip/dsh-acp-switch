@@ -507,7 +507,12 @@ const fixture = agent({ name: 'test' })
         })
         answer = 'child-error-done'
       }
-      if (text === 'ask')
+      if (text === 'stream-gate')
+        await send({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'Streaming before approval.' },
+        })
+      if (text === 'ask' || text === 'stream-gate')
         answer = JSON.stringify(
           await client.request('session/request_permission', {
             sessionId,

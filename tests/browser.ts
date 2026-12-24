@@ -13,6 +13,16 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH,
 })
 const page = await browser.newPage({ viewport: { width: 1360, height: 880 } })
+let liveConnected = false
+let reads = 0
+page.on('response', (response) => {
+  if (response.url().endsWith('/api/acp-switch/stream') && response.ok())
+    liveConnected = true
+})
+page.on('request', (request) => {
+  if (/\/acp-switch\/(menu|turn|childEvents|loginIO)$/.test(request.url()))
+    reads++
+})
 page.setDefaultTimeout(6500)
 page.on('pageerror', (e) => console.log('page error', e.message.slice(0, 180)))
 page.on('console', (m) => {
@@ -130,15 +140,32 @@ try {
     .locator('.acp-tool')
     .filter({ hasText: '演示终端' })
     .last()
-  const output = terminal
-    .locator('[data-terminal-output]')
-    .filter({ hasText: '3993' })
-  await output.waitFor({ state: 'attached' })
   if (!(await terminal.evaluate((el) => el.hasAttribute('data-open'))))
     await terminal.locator('[data-disclosure-row]').first().click()
-  await output.waitFor()
-  await box.fill('ask')
+  await terminal.getByText(/3993/).first().waitFor()
+  assert(liveConnected, 'ACP event stream did not connect')
+  await box.fill('stream-gate')
   await box.press('Enter')
+  // The fixture cannot finish before we answer the approval. The text must
+  // already be in the native assistant, not duplicated in an activity card.
+  const partial = page.getByText('Streaming before approval.', { exact: true })
+  await partial.first().waitFor()
+  assert.equal(
+    await page
+      .locator('.acp-flow-activity')
+      .getByText('Streaming before approval.')
+      .count(),
+    0,
+  )
+  await page
+    .getByText(/允许一次/)
+    .first()
+    .waitFor()
+  await page.waitForTimeout(300)
+  assert(reads > 0, 'ACP RPC monitor did not observe any reads')
+  const before = reads
+  await page.waitForTimeout(2700)
+  assert.equal(reads, before, 'unexpected periodic RPC during approval')
   await page
     .getByText(/允许一次/)
     .first()
@@ -147,6 +174,7 @@ try {
     .getByText(/selected/)
     .first()
     .waitFor()
+  assert.equal(await partial.count(), 1)
   await box.fill('features')
   await box.press('Enter')
   await page.getByText('Echo features').first().waitFor()

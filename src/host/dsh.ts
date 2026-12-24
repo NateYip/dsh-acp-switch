@@ -53,6 +53,17 @@ interface Hooks {
   'agent/disposed': { agent: Agent }
 }
 export interface Host {
+  webServer: {
+    register(route: {
+      kind: 'exact'
+      path: string
+      auth: 'required'
+      resource: (
+        request: Request,
+        peer?: { principal: { kind: string }; signal: AbortSignal },
+      ) => Promise<Response>
+    }): () => void
+  }
   get?(name: 'configEditor'): ReturnType<NonNullable<import('./preferences.js').PreferenceContext['get']>>
   get?(name: 'pluginManager'): import('./updates.js').UpdateManager | undefined
   subprocess?: import('../infrastructure/acp/terminal-login.js').TerminalProvider

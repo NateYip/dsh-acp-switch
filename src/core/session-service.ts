@@ -61,9 +61,15 @@ export class SessionService {
         login.close()
         live.login = undefined
         if (result.status === 'success') {
-          live.close()
-          const connected = await this.agents.link(agent, dir).ready
-          connected.noticeKey = 'error.terminalComplete'
+          // Publish the replacement as one change. An intermediate offline
+          // snapshot would unmount the PTY before its final RPC returns.
+          live.close(false)
+          try {
+            const connected = await this.agents.link(agent, dir).ready
+            connected.noticeKey = 'error.terminalComplete'
+          } finally {
+            this.db.changed()
+          }
         }
       }
       return result

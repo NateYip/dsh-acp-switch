@@ -50,6 +50,7 @@ Command detection only checks for known executable names in `PATH`, Homebrew, NV
 
 ## ACP v1 sessions and tasks
 
+- Text and reasoning stream through DSH as the agent produces them. Tool and subagent activity arrives over SSE. Menus, approvals and the sign-in terminal fetch changes on notification. After a reconnect, the plugin catches up from local history. If DSH runs behind a reverse proxy, disable response buffering for `/api/acp-switch/stream`.
 - In **Sessions and sign-in**, choose **Rename** beside a local or remote ACP session if the agent supports renaming. The saved title comes from the agent. Live notices appear only in the current session and can be dismissed. They stay out of history.
 - Stopping a turn targets its session. If the agent fails to acknowledge cancellation, the plugin isolates that session and leaves other sessions running. If the session cannot be resumed, start a new one or reconnect once other tasks have finished.
 - Expand tool calls to inspect file reads, diffs and terminal output. Standard allow and reject decisions use DSH approval cards. Custom choices retain all agent options. Local tools still require opt-in and approval per operation.

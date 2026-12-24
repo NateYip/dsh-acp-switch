@@ -134,7 +134,10 @@ export class TurnManager {
       settled = true
       clearTimeout(timer)
       const release = () => {
-        if (this.busy.get(id) === turn) this.busy.delete(id)
+        if (this.busy.get(id) !== turn) return
+        this.busy.delete(id)
+        // A stopped native stream can finish before ACP acknowledges cancel.
+        if (!this.closed && turn.cancelled) this.db.changed(this.db.linked(id))
       }
       if (turn.timeout && task)
         task.then(release, () => {

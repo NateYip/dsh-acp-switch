@@ -11,8 +11,14 @@ import type {
   UiContext,
 } from './types.js'
 import type { Rpc } from '../shared/contracts.js'
+import type { LiveFrame } from '../shared/events.js'
 import { useData, useTurnEvents } from './hooks/use-session.js'
-import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   Button,
   Menu,
@@ -60,10 +66,7 @@ export const inject = [
 
 function ChatActivity({ bus, node, openFile }: ChatNodeProps) {
   const { turn, closed } = node.data
-  useEffect(() => {
-    void bus.refresh()
-  }, [bus, turn, closed])
-  const events = useTurnEvents(bus, turn, closed)
+  const events = useTurnEvents(bus, turn)
   return events.length ? (
     <div className="acp-ui acp-flow-activity">
       <Activity events={events} bus={bus} live={!closed} openFile={openFile} />
@@ -102,6 +105,54 @@ export function apply(ctx: UiContext) {
     return result.value
   }
   const channels = new Map<string, Channel>()
+  let streamId: string | undefined
+  let streamClosed = false
+  ctx.effect(() => {
+    const transport = (
+      window as Window & {
+        __DSH_TRANSPORT__?: { streamBaseUrl?: string }
+      }
+    ).__DSH_TRANSPORT__
+    const url = new URL(
+      'api/acp-switch/stream',
+      transport?.streamBaseUrl ?? document.baseURI,
+    )
+    function connect() {
+      const source = new EventSource(url, { withCredentials: true })
+      source.onmessage = ({ data }) => {
+        const frame = JSON.parse(data) as LiveFrame
+        if (frame.type === 'ready') {
+          streamId = frame.streamId
+          streamClosed = false
+        }
+        if ('session' in frame && frame.session)
+          channels.get(frame.session)?.receiveFrame(frame)
+        else for (const bus of channels.values()) bus.receiveFrame(frame)
+      }
+      source.onerror = () => {
+        // EventSource retries transient failures itself. A rejected HTTP
+        // response is terminal; retry it when DSH has a new connection.
+        if (source.readyState !== EventSource.CLOSED) return
+        streamClosed = true
+        streamId = undefined
+        for (const bus of channels.values()) bus.update({ streamClosed: true })
+      }
+      return source
+    }
+    let stream = connect()
+    const generation = ctx.connection.generation
+    const stop = generation?.subscribe(() => {
+      if (
+        generation.getSnapshot() !== undefined &&
+        stream.readyState === EventSource.CLOSED
+      )
+        stream = connect()
+    })
+    return () => {
+      stop?.()
+      stream.close()
+    }
+  }, 'ACP live activity')
   const updates = createUpdates(rpc)
   ctx.effect(updates.start, 'ACP update status')
   const cleanups: Listener[] = []
@@ -121,7 +172,8 @@ export function apply(ctx: UiContext) {
   )
   function inject(session: string) {
     if (!channels.has(session)) {
-      const bus = channel(ctx, session, rpc)
+      const bus = channel(ctx, session, rpc, streamId)
+      if (streamClosed) bus.update({ streamClosed })
       channels.set(session, bus)
       cleanups.push(approvals.track(session, bus))
     }
@@ -349,6 +401,18 @@ function Approval({
 }: Props & { renderFactorySlot?: RenderApproval; showQuestion?: boolean }) {
   const q = showQuestion ? s.questions[0] : undefined
   const proposal = s.proposal
+  useEffect(() => {
+    if (!proposal) return
+    const timer = setTimeout(
+      () => {
+        if (bus.get().proposal?.id === proposal.id)
+          bus.update({ proposal: null })
+      },
+      Math.max(0, proposal.expires - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [bus, proposal])
+  const unavailable = s.streamClosed && (s.selected || s.manage)
   const dismiss = () =>
     bus
       .request('dismiss', { proposal: proposal!.id })
@@ -357,6 +421,7 @@ function Approval({
       )
   if (
     !q &&
+    !unavailable &&
     !s.error &&
     (!proposal || s.manage) &&
     !s.notices?.length &&
@@ -365,6 +430,7 @@ function Approval({
     return null
   return (
     <div className="acp-ui acp-approval">
+      {unavailable && <small role="alert">{t('menu.streamUnavailable')}</small>}
       {s.error && (
         <div className="acp-line acp-error" role="alert">
           <span className="acp-grow">{display(s.error)}</span>

@@ -578,8 +578,11 @@ test('turn manager idle watchdog resets on activity, pauses during pending appro
     sid: 'sid-1',
     title: 'Test',
   }
+  const released = Promise.withResolvers<string>()
   const db = {
     get: () => row,
+    linked: () => 'silent',
+    changed: released.resolve,
     append: () => 1,
     draft: () => {},
     setTitle: () => {},
@@ -658,17 +661,18 @@ test('turn manager idle watchdog resets on activity, pauses during pending appro
 
   // 3. Complete silence with no pending question still rejects with error.timeout.
   let cancelled = false
+  const completion = Promise.withResolvers<{ stopReason: 'end_turn' }>()
   const silentManager = new TurnManager(
     db,
     () =>
       makeLink({
-        onPrompt: (_session, signal) =>
-          new Promise((_resolve, reject) => {
-            signal?.addEventListener('abort', () => {
-              cancelled = true
-              reject(new Error('aborted'))
-            })
-          }),
+        onPrompt: (_session, signal) => {
+          signal?.addEventListener('abort', () => {
+            cancelled = true
+            completion.reject(new Error('aborted'))
+          })
+          return completion.promise
+        },
       }),
   )
   await assert.rejects(
@@ -676,6 +680,10 @@ test('turn manager idle watchdog resets on activity, pauses during pending appro
     (e: { key?: string }) => e.key === 'error.timeout',
   )
   assert.equal(cancelled, false)
+  assert(silentManager.busy.has(row.id))
+  completion.resolve({ stopReason: 'end_turn' })
+  assert.equal(await released.promise, 'silent')
+  assert(!silentManager.busy.has(row.id))
 })
 
 test('same-ID chunks only join adjacent timeline segments', () => {
@@ -720,7 +728,7 @@ test('same-ID chunks only join adjacent timeline segments', () => {
   }
 })
 
-test('native handoff retains the timeline on early close, abort or consumer error', async (t) => {
+test('native streaming retains full history without duplicating text on early close, abort or consumer error', async (t) => {
   const { s, row } = await fixture(t)
   const bridge = new NativeBridge(
     fakeHost({ llm: { registerAdapter() {} }, on() {} }),
@@ -728,6 +736,7 @@ test('native handoff retains the timeline on early close, abort or consumer erro
   )
   for (const [turn, mode] of ['close', 'abort', 'throw', 'finish'].entries()) {
     const controller = new AbortController()
+    const after = s.db.events(row.id).at(-1)?.seq ?? 0
     const stream = streamStep(bridge, 'handoff', {
       row: { ...row, session: 'handoff', previous: null },
       turn,
@@ -741,15 +750,20 @@ test('native handoff retains the timeline on early close, abort or consumer erro
     })
     const saved = () =>
       s.db
-        .details('handoff', turn)
+        .events(row.id, after)
         .map((e) =>
           e.sessionUpdate === 'agent_message_chunk' && e.content.type === 'text'
             ? e.content.text
             : '',
         )
         .join('')
+    const activity = () =>
+      s.db.details('handoff', turn).map((e) => e.sessionUpdate)
+    let received = ''
     for await (const e of stream) {
-      assert.equal(saved(), 'Echo hello')
+      if (e.type === 'text-delta') received += e.text
+      assert.ok(saved().startsWith(received))
+      assert.ok(!activity().includes('agent_message_chunk'))
       if (mode === 'close' && e.type === 'text-delta') break
       if (mode === 'abort' && e.type === 'block-end') {
         controller.abort()
@@ -762,11 +776,17 @@ test('native handoff retains the timeline on early close, abort or consumer erro
         break
       }
     }
-    assert.equal(saved(), mode === 'finish' ? '' : 'Echo hello')
+    // Returning at the first delta can precede the prompt response.
+    for (let i = 0; i < 100 && s.busy.has(row.id); i++) await delay(10)
+    assert.equal(s.busy.has(row.id), false)
+    assert.equal(received, mode === 'close' ? 'Ech' : 'Echo hello')
+    assert.equal(saved(), 'Echo hello')
+    assert.ok(!activity().includes('agent_message_chunk'))
+    assert.equal(activity().filter((kind) => kind === 'turn_changes').length, 1)
   }
 })
 
-test('interleaved text and tool turns keep pre-tool commentary in timeline and hand off only the final answer', async (t) => {
+test('interleaved text and tools preserve native block boundaries and the ordered ACP timeline', async (t) => {
   const { s, row } = await fixture(t)
   // Drive streamStep with a synthetic multi-segment prompt:
   // Text1 -> Tool1 -> Text2 -> Tool2 -> Text3 -> usage_update -> end_turn
@@ -850,27 +870,53 @@ test('interleaved text and tool turns keep pre-tool commentary in timeline and h
     row: { ...row, session: 'sess-b2', previous: null },
     turn: 11,
     signal: new AbortController().signal,
-    input: [{ source: { kind: 'user' }, content: [{ type: 'text', text: 'fix it' }] }],
+    input: [
+      { source: { kind: 'user' }, content: [{ type: 'text', text: 'fix it' }] },
+    ],
   })) {
     events.push(ev)
   }
-  // Native assistant-step receives ONLY the final trailing reply after the last tool.
-  assert.deepEqual(
-    events.map((e) => (e as { type: string }).type),
-    ['block-start', 'text-delta', 'text-delta', 'block-end', 'finish'],
-  )
-  assert.deepEqual(events[3], {
-    type: 'block-end',
-    index: 0,
-    block: { type: 'text', text: 'All done!' },
-  })
-  // Turn activity retains the exact interleaved pre-tool timeline without duplicating "All done!".
+  assert.deepEqual(events, [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text: 'Checking files first.' },
+    {
+      type: 'block-end',
+      index: 0,
+      block: { type: 'text', text: 'Checking files first.' },
+    },
+    { type: 'block-start', index: 1, blockType: 'text' },
+    { type: 'text-delta', index: 1, text: 'Now editing a.ts.' },
+    {
+      type: 'block-end',
+      index: 1,
+      block: { type: 'text', text: 'Now editing a.ts.' },
+    },
+    { type: 'block-start', index: 2, blockType: 'text' },
+    { type: 'text-delta', index: 2, text: 'All ' },
+    { type: 'text-delta', index: 2, text: 'done!' },
+    { type: 'block-end', index: 2, block: { type: 'text', text: 'All done!' } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ])
   const details = s.db.details('sess-b2', 11)
-  const { items } = project(details)
+  assert.deepEqual(
+    details.map((event) => event.sessionUpdate),
+    [
+      'tool_call',
+      'tool_call_update',
+      'tool_call',
+      'tool_call_update',
+      'usage_update',
+    ],
+  )
+  // Full event history still projects the original interleaving.
+  const { items } = project(s.db.events(row.id))
   assert.deepEqual(
     items.map((i) =>
       i.sessionUpdate === 'agent_message_chunk'
-        ? ['text', i.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('')]
+        ? [
+            'text',
+            i.blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''),
+          ]
         : [i.sessionUpdate, 'title' in i ? i.title : undefined],
     ),
     [
@@ -878,11 +924,12 @@ test('interleaved text and tool turns keep pre-tool commentary in timeline and h
       ['tool_call_update', 'Read a.ts'],
       ['text', 'Now editing a.ts.'],
       ['tool_call_update', 'Edit a.ts'],
+      ['text', 'All done!'],
       ['usage_update', undefined],
     ],
   )
 
-  // Pure-text turn with no tools trims turn_events completely after handing off to native assistant-step.
+  // A pure-text turn never needs a turn_events copy.
   Object.defineProperty(customService, 'prompt', {
     configurable: true,
     value: async (
@@ -950,6 +997,10 @@ test('terminal authentication uses the original argv, private IO, cancellation a
   t.after(() => s.dispose())
   const scope = { agent: a.id, cwd, session: 'owner' }
   const link = await s.link(a.id, cwd).ready
+  const notifications: unknown[] = []
+  s.db.live.on('frame', (frame) => {
+    if (frame.type === 'login') notifications.push(frame)
+  })
   const key = link.terminalLoginKey!
   assert.ok(key)
   await assert.rejects(s.call('login', { ...scope, methodId: 'pty' }))
@@ -985,8 +1036,13 @@ test('terminal authentication uses the original argv, private IO, cancellation a
     'TTY ready',
   )
   assert.deepEqual(writes, ['test'])
+  const beforeExit = notifications.length
+  assert(beforeExit > 0)
   exit.resolve({ exitCode: 0, signal: null })
   await delay(1)
+  assert(notifications.length > beforeExit)
+  for (const frame of notifications)
+    assert.deepEqual(frame, { type: 'login', session: 'owner' })
   assert.equal(
     (await s.call('loginIO', { ...scope, loginId })).status,
     'success',

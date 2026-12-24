@@ -12,7 +12,7 @@ import type {
   Listener,
 } from '../types.js'
 import type { Method, Params, Rpc, Results } from '../../shared/contracts.js'
-import type { Menu } from '../../shared/events.js'
+import type { LiveFrame, Menu } from '../../shared/events.js'
 import { AcpError, type MessageKey } from '../../shared/check.js'
 import { zh } from '../../shared/errors.js'
 import { language, t } from '../locales/index.js'
@@ -47,6 +47,7 @@ export function channel(
   ctx: UiContext,
   scope: string | null,
   rpc: Rpc,
+  streamId?: string,
 ): Channel {
   // The plugin page is root-scoped. Never invent a composer or send a session id.
   const global = scope === null
@@ -63,6 +64,7 @@ export function channel(
   ])
   const listeners = new Set<Listener>(),
     commandListeners = new Set<Listener>()
+  const frameListeners = new Set<(frame: LiveFrame) => void>()
   let state: State = {
     agents: [],
     chats: [],
@@ -84,39 +86,40 @@ export function channel(
   // shared query caches, and cancel stale reads when the selection changes.
   const client = new QueryClient()
   const key = ['acp-menu', session]
-  type Snapshot = Menu | Results['settings']
+  // Keep a first activity that arrives after the host took a menu snapshot
+  // but before that snapshot reached this page.
+  const newTurns = new Map<number, number>()
+  type Snapshot = (Menu & { streamId?: string }) | Results['settings']
   const observer = new QueryObserver<Snapshot>(client, {
     queryKey: key,
     networkMode: 'always',
-    retry: false,
+    retry: global ? false : 2,
     gcTime: 0,
     structuralSharing: false,
-    refetchInterval: global
-      ? false
-      : () =>
-          state.pending ||
-          state.busy ||
-          state.children?.some(
-            (c) => c.state === 'running' || c.state === 'requires_action',
-          )
-            ? 400
-            : 2500,
-    refetchIntervalInBackground: true,
-    queryFn: ({ signal }) =>
-      global
-        ? rpc('settings', {}, signal)
-        : rpc(
-            'menu',
-            {
-              session,
-              locale: language() === 'zh' ? 'zh' : 'en',
-              cwd: ctx.sessions.list.getSnapshot().byId[session]?.cwd,
-              agent: state.managed,
-              manage: state.manage,
-              commandRevision: state.commandRevision,
-            },
-            signal,
-          ),
+    queryFn: async ({ signal }) => {
+      if (global) return rpc('settings', {}, signal)
+      const id = streamId
+      newTurns.clear()
+      const menu = await rpc(
+        'menu',
+        {
+          session,
+          streamId: id,
+          locale: language() === 'zh' ? 'zh' : 'en',
+          cwd: ctx.sessions.list.getSnapshot().byId[session]?.cwd,
+          agent: state.managed,
+          manage: state.manage,
+          commandRevision: state.commandRevision,
+        },
+        signal,
+      )
+      for (const [turn, seq] of newTurns) {
+        if (menu.turnVersions[turn]) continue
+        menu.turnVersions[turn] = seq
+        menu.turns.push(turn)
+      }
+      return { ...menu, streamId: id }
+    },
   })
   let unsubscribe: Listener | undefined
   let offlineError: State['error']
@@ -157,6 +160,27 @@ export function channel(
     await client.cancelQueries({ queryKey: key }, { silent: true })
     const result = await observer.refetch()
     if (!unsubscribe) receive(result)
+  }
+  // Coalesce bursts without repeatedly cancelling a slow snapshot. An
+  // invalidation arriving during a fetch needs one more read after it.
+  let dirty = false
+  let refreshing = false
+  async function invalidate() {
+    dirty = true
+    if (refreshing) return
+    refreshing = true
+    try {
+      do {
+        await Promise.resolve()
+        dirty = false
+        if (!unsubscribe) return
+        if (observer.getCurrentResult().isFetching)
+          await observer.refetch({ cancelRefetch: false })
+        if (listeners.size) await observer.refetch({ cancelRefetch: false })
+      } while (dirty)
+    } finally {
+      refreshing = false
+    }
   }
   const show: Channel['show'] = (page, managed = null, params = {}) => {
     update({
@@ -270,6 +294,40 @@ export function channel(
         : undefined
     },
     get: () => state,
+    onFrame(listener) {
+      frameListeners.add(listener)
+      return () => frameListeners.delete(listener)
+    },
+    receiveFrame(frame) {
+      if (
+        global ||
+        ('session' in frame && frame.session && frame.session !== session)
+      )
+        return
+      if (frame.type === 'ready') {
+        streamId = frame.streamId
+        if (state.streamClosed) update({ streamClosed: false })
+        if (listeners.size) void refresh()
+      } else if (frame.type === 'menu') void invalidate()
+      for (const listener of frameListeners) listener(frame)
+      // Only announce a new card once. Mounted cards consume deltas directly;
+      // later mounts read all pages, and reconnect gets fresh versions.
+      if (
+        frame.type === 'activity' &&
+        frame.turn !== undefined &&
+        !state.turnVersions?.[frame.turn]
+      ) {
+        if (observer.getCurrentResult().isFetching)
+          newTurns.set(frame.turn, frame.event.seq)
+        update({
+          turns: [...(state.turns ?? []), frame.turn],
+          turnVersions: {
+            ...state.turnVersions,
+            [frame.turn]: frame.event.seq,
+          },
+        })
+      }
+    },
     show,
     close,
     directory: () => ctx.modelDirectories.directoryFor(session),
@@ -284,9 +342,20 @@ export function channel(
     request: (method, ...args) => {
       if (global && method !== 'discover')
         return Promise.reject(new AcpError('error.unknownOperation'))
-      return rpc(method, { ...args[0], ...(!global && { session }) } as Params<
+      const params = { ...args[0], ...(!global && { session }) } as Params<
         typeof method
-      >)
+      >
+      // The activity card and file summary can mount together. Share their
+      // in-flight history read and bound retries on an unavailable host.
+      if (method === 'turn' || method === 'childEvents')
+        return client.fetchQuery({
+          queryKey: [method, params],
+          queryFn: ({ signal }) => rpc(method, params, signal),
+          retry: 2,
+          gcTime: 0,
+          networkMode: 'always',
+        })
+      return rpc(method, params)
     },
     input: () => ctx.conversation.input.for(ctx.sessions.binding(session).ctx),
     openFile: (path, line) => openFile(ctx, session, path, line),
