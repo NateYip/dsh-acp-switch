@@ -29,9 +29,28 @@ export type TerminalEvent = acp.TerminalOutputResponse & {
   command?: string
   cwd?: string
 }
+export type TurnChangedFile = {
+  path: string
+  display: string
+  added: number
+  deleted: number
+  binary?: boolean
+  oversized?: boolean
+  oldText?: string | null
+  newText?: string | null
+}
+export type TurnChangesEvent = {
+  sessionUpdate: 'turn_changes'
+  cwd: string
+  files: TurnChangedFile[]
+  total: number
+  added: number
+  deleted: number
+}
 export type Event = { childId?: string } & (
   | acp.SessionUpdate
   | TerminalEvent
+  | TurnChangesEvent
   | {
       sessionUpdate: 'notice'
       message: string

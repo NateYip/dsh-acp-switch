@@ -130,7 +130,7 @@ test('native streaming emits a single text block and indexes tool updates for th
   })
   assert.deepEqual(
     s.db.details('s', 7).map((e) => e.sessionUpdate),
-    ['tool_call', 'tool_call_update'],
+    ['tool_call', 'tool_call_update', 'turn_changes'],
   )
   assert.deepEqual(s.db.details('s', 8), [])
 })
