@@ -110,6 +110,7 @@ export class NativeBridge extends SessionBinding {
         this.english.delete(agent.id)
         this.references.clear(agent.id)
         this.suggestions.pending.delete(agent.id)
+        this.clearTitleSync(agent.id)
       },
       { global: true },
     )
