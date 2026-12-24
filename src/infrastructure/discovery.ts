@@ -33,6 +33,15 @@ const names = new Set([
   'npx',
   'uvx',
 ])
+// npm ships a POSIX script alongside npx.cmd on Windows. Only use the
+// Windows entry point there; other .cmd shims cannot be spawned directly.
+export function executableName(file: string, platform = process.platform) {
+  if (platform !== 'win32') return file
+  const lower = file.toLowerCase()
+  if (lower === 'npx.cmd') return 'npx'
+  if (lower === 'npx.exe' || !lower.endsWith('.exe')) return ''
+  return lower.slice(0, -4)
+}
 export async function searchPaths(
   home = homedir(),
   path = process.env.PATH || '',
@@ -64,7 +73,7 @@ export async function searchPaths(
       ].filter(
         (dir) =>
           isAbsolute(dir) &&
-          !dir.replace(/\/+$/, '').endsWith('node_modules/.bin'),
+          !/(?:^|[\\/])node_modules[\\/]\.bin[\\/]*$/i.test(dir),
       ),
     ),
   ]
@@ -82,12 +91,13 @@ export async function discover(
       const files = await readdir(dir).catch(() => [])
       return Promise.all(
         files
-          .filter((f) => names.has(f))
+          .filter((f) => names.has(executableName(f)))
           .map(async (name) => {
             const file = join(dir, name)
             try {
               await access(file, constants.X_OK)
-              if ((await stat(file)).isFile()) return [name, file] as const
+              if ((await stat(file)).isFile())
+                return [executableName(name), file] as const
             } catch {}
           }),
       )
@@ -106,18 +116,16 @@ export async function discover(
         local || !a.runner
           ? a.args
           : [...(a.runner === 'npx' ? ['--yes'] : []), a.pkg!, ...a.args]
-      const savedAgent = saved.find(
-        (s) =>
+      const savedAgent = saved.find((s) => {
+        const name = executableName(basename(s.command)) || basename(s.command)
+        return (
           s.registryId === a.id ||
-          ((a.bin.includes(basename(s.command)) ||
-            (a.runner &&
-              basename(s.command) === a.runner &&
-              s.args.includes(a.pkg))) &&
+          ((a.bin.includes(name) ||
+            (a.runner && name === a.runner && s.args.includes(a.pkg))) &&
             JSON.stringify(s.args) ===
-              JSON.stringify(
-                a.bin.includes(basename(s.command)) ? a.args : args,
-              )),
-      )
+              JSON.stringify(a.bin.includes(name) ? a.args : args))
+        )
+      })
       const key = local && JSON.stringify([local, args])
       const duplicate = key && seen.has(key)
       if (key) seen.add(key)

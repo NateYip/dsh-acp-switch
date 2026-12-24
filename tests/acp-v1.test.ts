@@ -678,6 +678,94 @@ test('turn manager idle watchdog resets on activity, pauses during pending appro
   assert.equal(cancelled, false)
 })
 
+test('same-ID chunks only join adjacent timeline segments', () => {
+  const text = (seq: number, value: string): StoredEvent => ({
+    seq,
+    sessionUpdate: 'agent_message_chunk',
+    messageId: 'm',
+    content: { type: 'text', text: value },
+  })
+  const boundaries: StoredEvent[] = [
+    { seq: 2, sessionUpdate: 'plan', entries: [] },
+    {
+      seq: 2,
+      sessionUpdate: 'compaction_update',
+      compactionId: 'c',
+      status: 'in_progress',
+    },
+    { seq: 2, sessionUpdate: 'session_message', messageId: 's' },
+    {
+      seq: 2,
+      sessionUpdate: 'agent_thought_chunk',
+      content: { type: 'text', text: 'thinking' },
+    },
+  ]
+  for (const boundary of boundaries) {
+    const { items } = project([
+      text(1, 'A'),
+      boundary,
+      text(3, 'B'),
+      text(4, 'C'),
+    ])
+    assert.deepEqual(
+      items.map((i) =>
+        i.sessionUpdate === 'agent_message_chunk' ? i.blocks : i.sessionUpdate,
+      ),
+      [
+        [{ type: 'text', text: 'A' }],
+        boundary.sessionUpdate,
+        [{ type: 'text', text: 'BC' }],
+      ],
+    )
+  }
+})
+
+test('native handoff retains the timeline on early close, abort or consumer error', async (t) => {
+  const { s, row } = await fixture(t)
+  const bridge = new NativeBridge(
+    fakeHost({ llm: { registerAdapter() {} }, on() {} }),
+    s,
+  )
+  for (const [turn, mode] of ['close', 'abort', 'throw', 'finish'].entries()) {
+    const controller = new AbortController()
+    const stream = streamStep(bridge, 'handoff', {
+      row: { ...row, session: 'handoff', previous: null },
+      turn,
+      signal: controller.signal,
+      input: [
+        {
+          source: { kind: 'user' },
+          content: [{ type: 'text', text: 'hello' }],
+        },
+      ],
+    })
+    const saved = () =>
+      s.db
+        .details('handoff', turn)
+        .map((e) =>
+          e.sessionUpdate === 'agent_message_chunk' && e.content.type === 'text'
+            ? e.content.text
+            : '',
+        )
+        .join('')
+    for await (const e of stream) {
+      assert.equal(saved(), 'Echo hello')
+      if (mode === 'close' && e.type === 'text-delta') break
+      if (mode === 'abort' && e.type === 'block-end') {
+        controller.abort()
+        await assert.rejects(stream.next(), { name: 'AbortError' })
+        break
+      }
+      if (e.type === 'finish') {
+        if (mode === 'throw')
+          await assert.rejects(stream.throw(new Error('failed')), /failed/)
+        break
+      }
+    }
+    assert.equal(saved(), mode === 'finish' ? '' : 'Echo hello')
+  }
+})
+
 test('interleaved text and tool turns keep pre-tool commentary in timeline and hand off only the final answer', async (t) => {
   const { s, row } = await fixture(t)
   // Drive streamStep with a synthetic multi-segment prompt:
