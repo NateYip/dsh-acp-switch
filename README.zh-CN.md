@@ -44,7 +44,7 @@
 - **插件设置：** 从侧边栏 **插件 → 已安装插件 → ACP Agent 切换** 或输入框菜单的 **插件设置** 进入。不必打开会话即可增删改 Agent、管理钥匙串变量和保存偏好。默认 Agent 在 ACP 列表中置顶，未绑定时优先用于管理，不会自动启动或接管对话。跟随工具打开文件可按会话覆盖；隐藏子任务不影响审批请求。
 - **指令：** 输入框行首输入 `/` 显示 **当前 Agent 名称 · Agent 指令** 分组，`/acp:` 过滤 Agent 指令；按发送键才会执行。断线或 Agent 未公布指令时该分组隐藏。
 - **模型：** 模型按钮跟随 ACP 会话的配置选项；推理强度按 Agent 返回的新配置走，切回原生会恢复本会话先前的模型，DSH 全局默认值不变。
-- **会话与文件：** 每个 DSH 会话 + Agent + 工作目录组合保留自己的 ACP 上下文。在同一 DSH 会话里切换 Agent（或从已有历史的原生对话切入）时，默认自动把缺失轮次的对话摘录通过标准 ACP `session/prompt` 文本块同步给当前 Agent（可在 **插件设置 → 通用偏好** 关闭）；主动新建会话或手动加载/恢复历史会话不会灌入旧 DSH 历史。文本上限 256 KB，图片和二进制各 10 MB，音频 25 MB，每轮合计 40 MB。本地会话标题可查看只读回放，**加载** 请求远端回放，**恢复** 只接续上下文，不会向 DSH 历史补写旧消息。
+- **会话与文件：** 每个 DSH 会话 + Agent + 工作目录组合保留自己的 ACP 上下文。在同一 DSH 会话里切换 Agent（或从已有历史的原生对话切入）时，默认自动把缺失轮次的可见对话正文通过标准 ACP `session/prompt` 文本块同步给当前 Agent（可在 **插件设置 → 通用偏好** 关闭）；主动新建会话或手动加载/恢复历史会话不会灌入旧 DSH 历史。交接不按固定条数或字符数截断。能关联到输入 ID 的 ACP 活动会附带中间正文、工具状态和文件变更概况，不自动转发原始工具日志。目标 Agent 仍可能拒绝过大的请求。文本附件上限 256 KB，图片和二进制各 10 MB，音频 25 MB，每轮合计 40 MB。本地会话标题可查看只读回放，**加载** 请求远端回放，**恢复** 只接续上下文，不会向 DSH 历史补写旧消息。
 - **多根工作区：** 使用该会话的本地工作目录。调整工作区目录顺序不会把会话切到另一目录，也不会自动将其他根目录加入 ACP 的访问范围。
 - **空闲回收：** 逐个 Agent 和工作目录计时，默认空闲 15 分钟后退出进程。在 **插件设置 → 通用偏好** 中可设为 1–1440 分钟，0 表示禁用。运行任务、审批、登录和活动子任务会阻止回收。下次发送消息时尝试恢复原会话；若 Agent 不支持恢复或加载，仍有会话的进程会保留。
 - 插件将配置存入 `agents.json`，会话、事件与回放存入 SQLite，目录为 `DSH_HOME/acp-switch`（默认 `~/.dsh/acp-switch`）。凭据保存在系统钥匙串中。
@@ -65,7 +65,7 @@
 ## 文档
 
 - [本地 ACP 参考文档](docs/ACP/) 涵盖初始化、认证、会话、轮次、内容、工具调用和交互。协议要求以 [ACP v1 官方规范](https://agentclientprotocol.com/protocol/v1/overview) 为准。
-- [RPC 契约](src/shared/contracts.ts)、[宿主接口](src/host/dsh.ts)、[前端接口](src/ui/types.ts)、[宿主/前端边界](src/host/bridge.ts)。
+- [RPC 契约](packages/plugin-dsh/src/shared/contracts.ts)、[宿主接口](packages/plugin-dsh/src/host/dsh.ts)、[前端接口](packages/plugin-dsh/src/ui/types.ts)、[宿主/前端边界](packages/plugin-dsh/src/host/bridge.ts)。
 - [插件索引](docs/index.json) 与 [组合包图标](docs/icons/dsh-acp-switch.svg)。
 
 ## 参与开发
@@ -84,19 +84,17 @@ corepack pnpm run build
 | `pnpm test` | 本地模拟 Agent 与临时目录测试；网关用例监听本机临时端口 |
 | `pnpm run build` | 先类型检查，再生成宿主 ESM `dist/index.js` 与前端模块 `dist/client.js` |
 | `pnpm run registry:update` | 从[官方目录](https://github.com/agentclientprotocol/registry)重新生成精简快照 |
-| `pnpm run icons:update` | 重新下载并清理官方图标，生成 `src/ui/icons.json` |
+| `pnpm run icons:update` | 重新下载并清理官方图标，生成 `packages/plugin-dsh/src/ui/icons.json` |
 | `pnpm run test:browser` | 设置 `DSH_TEST_URL` 或 `DSH_TEST_LOG` 后，用 Playwright 连接隔离的 DSH Web 实例 |
 | `pnpm pack` | 重新构建并生成可分发的 tarball |
 
-```text
-src/shared          RPC 类型、Zod 校验、事件与模型映射
-src/host            DSH 插件注册、owner 校验、会话绑定、流式回复
-src/core            Agent 与会话管理、轮次互斥与取消、表单与审批
-src/infrastructure  ACP SDK、子进程、SQLite、钥匙串、Agent 发现、HTTP 网关
-src/ui              React 组件、状态同步、输入与模型目录适配
-```
+工作区采用 pnpm + Turborepo。根目录仍是插件分发入口；原 `src/` 和 `tests/` 仅保留作迁移参考，新代码和测试请放到对应工作区包中。
 
-React 和 UI 组件由运行中的 DSH 提供，不在本仓库安装。宿主或前端代码改动后都要重新构建；桌面版开发保留本地插件链接和 `node_modules`，Web 版可用 `dsh plugin --profile web add ./`。新增 RPC 方法时，同步更新 [contracts.ts](src/shared/contracts.ts) 里的输入校验与返回类型。
+- [packages/core](packages/core)：独立 ACP 交接库，支持内存和 SQLite 日志，不依赖 DSH。
+- [packages/plugin-dsh](packages/plugin-dsh)：DSH 宿主、ACP 进程、界面及插件测试。
+- [examples/standalone](examples/standalone)：三个独立的模拟 ACP 进程。构建后用 `pnpm --filter @acp-switch/standalone test` 验证交接。
+
+React 和 UI 组件由运行中的 DSH 提供，不在本仓库安装。宿主或前端代码改动后都要重新构建；桌面版开发保留本地插件链接和 `node_modules`，Web 版可用 `dsh plugin --profile web add ./`。新增 RPC 方法时，同步更新 [contracts.ts](packages/plugin-dsh/src/shared/contracts.ts) 里的输入校验与返回类型。
 
 ## 贡献
 
@@ -104,7 +102,7 @@ React 和 UI 组件由运行中的 DSH 提供，不在本仓库安装。宿主�
 
 1. 跑通 `pnpm run typecheck`、`pnpm test` 和 `pnpm run build`。
 2. 改动安装、使用或开发步骤时，同步维护 [README.md](.github/README.md) 与 [README.zh-CN.md](README.zh-CN.md)。
-3. 发布前用相应脚本重新生成 [src/registry.json](src/registry.json) 与 [src/ui/icons.json](src/ui/icons.json) 并检查差异；官方图标经白名单清理后以内联 SVG 打包，因为 DSH Web 的 CSP 不允许加载远程图片。
+3. 发布前用相应脚本重新生成 [src/registry.json](packages/plugin-dsh/src/registry.json) 与 [src/ui/icons.json](packages/plugin-dsh/src/ui/icons.json) 并检查差异；官方图标经白名单清理后以内联 SVG 打包，因为 DSH Web 的 CSP 不允许加载远程图片。
 4. 展示元信息或版本变化时，更新 [locale/en.json](locale/en.json)、[locale/zh.json](locale/zh.json) 和 [docs/index.json](docs/index.json)，再用 `pnpm pack --dry-run` 核对文件列表。
 5. 不要提交凭据、令牌或个人路径；保留 owner 校验与审批流程。
 

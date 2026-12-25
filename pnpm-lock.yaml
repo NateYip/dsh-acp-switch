@@ -87,6 +87,102 @@ importers:
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
+      turbo:
+        specifier: 2.11.17
+        version: 2.11.17
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+    optionalDependencies:
+      '@napi-rs/keyring':
+        specifier: ^2.1.3
+        version: 2.1.3
+
+  examples/standalone:
+    dependencies:
+      '@acp-switch/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@agentclientprotocol/sdk':
+        specifier: ^2.15.0
+        version: 2.15.0(zod@4.6.7)
+
+  packages/core:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: ^2.15.0
+        version: 2.15.0(zod@4.6.7)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/plugin-dsh:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: ^2.15.0
+        version: 2.15.0(zod@4.6.7)
+      '@deepseek-ai/schemastery':
+        specifier: 3.20.1
+        version: 3.20.1
+      '@hono/node-server':
+        specifier: ^1.19.14
+        version: 1.19.14(hono@4.12.14)
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
+      ajv-formats:
+        specifier: ^3.0.1
+        version: 3.0.1(ajv@8.20.0)
+      file-type:
+        specifier: ^21.3.4
+        version: 21.3.4
+      hono:
+        specifier: ^4.12.14
+        version: 4.12.14
+      mime-types:
+        specifier: ^3.0.2
+        version: 3.0.2
+      re2js:
+        specifier: ^2.12.0
+        version: 2.12.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@acp-switch/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tanstack/query-core':
+        specifier: ^5.108.9
+        version: 5.108.9
+      '@types/mime-types':
+        specifier: ^3.0.1
+        version: 3.0.1
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@xterm/xterm':
+        specifier: ^6.0.0
+        version: 6.0.0
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      fuse.js:
+        specifier: ^7.1.0
+        version: 7.1.0
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -679,6 +775,36 @@ packages:
 
   '@tootallnate/quickjs-emscripten@0.23.0':
     resolution: {integrity: sha512-C5Mc6rdnsaJDjO3UpGW/CQTHtCKaYlScZTly4JIu97Jxo/odCiH0ITnDXSJPTOrEKk/ycSZ0AOgTmkDtkOsvIA==}
+
+  '@turbo/darwin-64@2.11.17':
+    resolution: {integrity: sha512-MpAFeWLH3DSXtT/N47Ix8LceqMuFXiPc9PBkRSu7vcx+0rUcQwzWP0SOfhxeceKxcoyT15H4LTxKb8JCwtrE8Q==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@turbo/darwin-arm64@2.11.17':
+    resolution: {integrity: sha512-vlLEfRblrxKhhe+V2GjogzaLK0r1KmHljcnll+ZPtfJ8Ywt9RANhey1i7P6wFgxU30My0MBW2Ud+aYiyXe0Gig==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@turbo/linux-64@2.11.17':
+    resolution: {integrity: sha512-5mMPoTqd0t/ysG/C8MwVzGtYvEd6D5X7TfUfLho7sgHwVkpo4qZCuK2xvkpA03dr54yVSDS0PDqdiR8eDylEaA==}
+    cpu: [x64]
+    os: [android, linux]
+
+  '@turbo/linux-arm64@2.11.17':
+    resolution: {integrity: sha512-Zn6KWvQHJXdhionK/dshA7AQSdu6x/vwpG2COXWJo6za3b93bHVYJnHilKbGtTuom+X1qMtmyySC2iLnKtW/Lw==}
+    cpu: [arm64]
+    os: [android, linux]
+
+  '@turbo/windows-64@2.11.17':
+    resolution: {integrity: sha512-KMDGd+pWezbzjY8u7ThpDTUdAjMq0joj+SlfjgFCiMTf0vuQgvFE1YEd4vQydeHWYao7MZrvYIf2fJMrkA9IUw==}
+    cpu: [x64]
+    os: [win32]
+
+  '@turbo/windows-arm64@2.11.17':
+    resolution: {integrity: sha512-5/uqWt1QcGV9uMcIhAwVmr3iN4KiQNV6a16+MgXjl77Qqcg+guwerDfwvWoJ6vqEIz3oY6srD+NLbUWSNcGScQ==}
+    cpu: [arm64]
+    os: [win32]
 
   '@types/mime-types@3.0.1':
     resolution: {integrity: sha512-xRMsfuQbnRq1Ef+C+RKaENOxXX87Ygl38W1vDfPHRku02TgQr+Qd8iivLtAMcR0KF5/29xlnFihkTlbqFrGOVQ==}
@@ -1541,6 +1667,10 @@ packages:
     engines: {node: '>=18.0.0'}
     hasBin: true
 
+  turbo@2.11.17:
+    resolution: {integrity: sha512-ISA2d/v3zKaj1OCzV+KX6kAzjU44x0+1p6YrP+NYWzxm7L4CoXwxFAJhzpWEsMmTwOs8bFiV8ms8olpu8QTY0w==}
+    hasBin: true
+
   type-fest@2.19.0:
     resolution: {integrity: sha512-RAH822pAdBgcNMAfWnCBU3CFZcfZ/i1eZjwFU/dsLKumyuuP3niueg2UAukXYF0E2AAoc82ZSSf9J0WQBinzHA==}
     engines: {node: '>=12.20'}
@@ -2148,6 +2278,24 @@ snapshots:
   '@tokenizer/token@0.3.0': {}
 
   '@tootallnate/quickjs-emscripten@0.23.0': {}
+
+  '@turbo/darwin-64@2.11.17':
+    optional: true
+
+  '@turbo/darwin-arm64@2.11.17':
+    optional: true
+
+  '@turbo/linux-64@2.11.17':
+    optional: true
+
+  '@turbo/linux-arm64@2.11.17':
+    optional: true
+
+  '@turbo/windows-64@2.11.17':
+    optional: true
+
+  '@turbo/windows-arm64@2.11.17':
+    optional: true
 
   '@types/mime-types@3.0.1': {}
 
@@ -2996,6 +3144,15 @@ snapshots:
       esbuild: 0.28.2
     optionalDependencies:
       fsevents: 2.3.3
+
+  turbo@2.11.17:
+    optionalDependencies:
+      '@turbo/darwin-64': 2.11.17
+      '@turbo/darwin-arm64': 2.11.17
+      '@turbo/linux-64': 2.11.17
+      '@turbo/linux-arm64': 2.11.17
+      '@turbo/windows-64': 2.11.17
+      '@turbo/windows-arm64': 2.11.17
 
   type-fest@2.19.0: {}
 

@@ -1,0 +1,12 @@
+{
+  "name": "@acp-switch/standalone",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test handoff.test.mjs"
+  },
+  "dependencies": {
+    "@acp-switch/core": "workspace:*",
+    "@agentclientprotocol/sdk": "^2.15.0"
+  }
+}

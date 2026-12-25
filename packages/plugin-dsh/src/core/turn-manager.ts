@@ -1,0 +1,230 @@
+import { randomUUID } from 'node:crypto'
+import { problem, check } from '../shared/check.js'
+import { prepare } from './content.js'
+import type { Chat, Input, Publish, Answer, Event } from '../shared/events.js'
+import type { Storage } from '../infrastructure/storage/index.js'
+import type { Link } from '../infrastructure/acp/link.js'
+interface Turn {
+  requestId?: string
+  publish?: Publish
+  link?: Link
+  started?: boolean
+  cancelled?: boolean
+  timeout?: boolean
+  configuring?: boolean
+  interrupt?: AbortController
+  grace?: NodeJS.Timeout
+}
+export class TurnManager {
+  readonly busy = new Map<string, Turn>()
+  closed = false
+  constructor(
+    private db: Storage,
+    private getLink: (agent: string, cwd: string) => Link,
+  ) {}
+  async prompt(
+    id: string,
+    input: Input,
+    gateway = false,
+    timeout = 300000,
+    publish?: Publish,
+    requestId: string = randomUUID(),
+    contextPrefix?: string,
+  ): Promise<Answer> {
+    check(!this.busy.has(id), 'error.busySession')
+    const row = this.db.get(id)
+    const interrupt = new AbortController()
+    const turn: Turn = { requestId, publish, interrupt }
+    this.busy.set(id, turn)
+    let timer: NodeJS.Timeout | undefined,
+      releaseLink: (() => void) | undefined,
+      task: Promise<Answer> | undefined,
+      settled = false
+    const abortable = <T>(promise: Promise<T>): Promise<T> => {
+      if (interrupt.signal.aborted) {
+        promise.catch(() => {})
+        return Promise.reject(problem('error.cancelled'))
+      }
+      return new Promise<T>((resolve, reject) => {
+        const onAbort = () => {
+          promise.catch(() => {})
+          reject(problem('error.cancelled'))
+        }
+        interrupt.signal.addEventListener('abort', onAbort, { once: true })
+        promise.then(
+          (value) => {
+            interrupt.signal.removeEventListener('abort', onAbort)
+            resolve(value)
+          },
+          (error) => {
+            interrupt.signal.removeEventListener('abort', onAbort)
+            reject(error)
+          },
+        )
+      })
+    }
+    const idleTimeout = Promise.withResolvers<never>()
+    // Idle watchdog: reset on any live session update, and pause while waiting
+    // on a user approval or elicitation prompt so long tasks never get cut off.
+    const arm = () => {
+      clearTimeout(timer)
+      if (settled || !Number.isFinite(timeout) || timeout <= 0) return
+      timer = setTimeout(() => {
+        if (settled) return
+        if (turn.link?.hasPendingQuestion(row.sid)) {
+          arm()
+          return
+        }
+        turn.timeout = true
+        this.cancel(row)
+        idleTimeout.reject(problem('error.timeout'))
+      }, timeout)
+    }
+    arm()
+    try {
+      const work = async () => {
+        turn.link = this.getLink(row.agent, row.cwd)
+        // Include attachment preparation and cancellation grace, even when
+        // there is no ACP request in flight yet.
+        releaseLink = turn.link.idle?.hold()
+        const l = await abortable(turn.link.ready)
+        arm()
+        const { prompt, event } = await abortable(
+          prepare(row.cwd, input, l.caps.promptCapabilities),
+        )
+        check(!turn.cancelled, 'error.cancelled')
+        await abortable(l.open(row))
+        arm()
+        check(!turn.cancelled, 'error.cancelled')
+        const s = l.sessions.get(row.sid)!
+        this.db.append(id, { ...event, gateway, requestId })
+        if (!gateway) this.db.draft(id, { text: '', refs: [] })
+        // Older databases stored the Chinese placeholder instead of null.
+        if (!row.title || row.title === '新对话')
+          this.db.setTitle(
+            id,
+            event.prompt_parts
+              .map((b) => (b.type === 'text' ? b.text : '@' + b.name))
+              .join('')
+              .slice(0, 45),
+          )
+        this.db.touch(id)
+        const answer: string[] = (s.collect = [])
+        s.publish = publish
+        s.onActivity = arm
+        turn.started = true
+        const blocks = contextPrefix
+          ? [{ type: 'text' as const, text: contextPrefix }, ...prompt]
+          : prompt
+        try {
+          const result = await l.request(
+            'session/prompt',
+            { sessionId: row.sid, prompt: blocks },
+            null,
+            interrupt.signal,
+          )
+          const stop = { sessionUpdate: 'stop' as const, ...result }
+          const seq = this.db.append(id, stop)
+          s.publish?.(stop, seq)
+          return {
+            answer: answer.join(''),
+            conversationId: id,
+            requestId,
+            stopReason: result.stopReason,
+          }
+        } finally {
+          clearTimeout(turn.grace)
+          delete s.collect
+          delete s.publish
+          delete s.onActivity
+          delete s.promptId
+        }
+      }
+      task = work()
+      return await Promise.race([task, idleTimeout.promise])
+    } catch (e) {
+      if (turn.started && !this.closed && !turn.timeout) {
+        const event: Event = {
+          sessionUpdate: 'stop',
+          stopReason: turn.cancelled ? 'cancelled' : 'error',
+        }
+        const seq = this.db.append(id, event)
+        publish?.(event, seq)
+        if (turn.cancelled)
+          return {
+            answer: '',
+            conversationId: id,
+            requestId,
+            stopReason: 'cancelled',
+          }
+      }
+      throw e
+    } finally {
+      settled = true
+      clearTimeout(timer)
+      const release = () => {
+        releaseLink?.()
+        if (this.busy.get(id) !== turn) return
+        this.busy.delete(id)
+        // A stopped native stream can finish before ACP acknowledges cancel.
+        if (!this.closed && turn.cancelled) this.db.changed(this.db.linked(id))
+      }
+      if (turn.timeout && task)
+        task.then(release, () => {
+          if (turn.started && !this.closed)
+            this.db.append(id, {
+              sessionUpdate: 'stop',
+              stopReason: 'cancelled',
+            })
+          release()
+        })
+      else release()
+    }
+  }
+  cancel(row: Chat, force = false) {
+    const t = this.busy.get(row.id)
+    if (!t) return
+    if (t.configuring) {
+      if (!force) return
+      this.busy.delete(row.id)
+      if (!this.closed) this.db.changed(this.db.linked(row.id))
+      return
+    }
+    if (t.cancelled && !force) return
+    const firstCancel = !t.cancelled
+    t.cancelled = true
+    const l = t.link
+    if (l) {
+      l.questions.cancel(row.sid)
+      l.tools.close(row.sid)
+    }
+    if (!t.started) {
+      t.interrupt?.abort()
+      return
+    }
+    const isolate = () => {
+      clearTimeout(t.grace)
+      t.grace = undefined
+      if (this.busy.get(row.id) !== t) return
+      if (t.interrupt && !t.interrupt.signal.aborted) t.interrupt.abort()
+      l?.isolate(row.sid)
+    }
+    if (force) {
+      isolate()
+      if (this.busy.get(row.id) === t) this.busy.delete(row.id)
+      if (!this.closed) this.db.changed(this.db.linked(row.id))
+      return
+    }
+    if (firstCancel) {
+      const event: Event = { sessionUpdate: 'cancelling' }
+      const seq = this.db.append(row.id, event)
+      t.publish?.(event, seq)
+    }
+    if (!l) return
+    t.grace = setTimeout(isolate, t.timeout ? 1000 : 4000)
+    t.grace.unref()
+    l.conn.agent
+      .notify('session/cancel', { sessionId: row.sid })
+      .catch(isolate)
+  }
+}

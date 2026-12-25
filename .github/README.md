@@ -44,7 +44,7 @@ Command detection only checks for known executable names in `PATH`, Homebrew, NV
 - **Plugin settings:** Go to **Plugins → Installed plugins → ACP agent switch**, or choose **Plugin settings** from the composer menu. Add and edit agents, manage keychain variables and set preferences without opening a session. Saving a default agent puts it first among ACP choices and preselects it for management; it never launches an agent or redirects a conversation. File following can be overridden per session. Hiding subagent activity does not hide approval requests.
 - **Commands:** `/` at the start of the composer shows the **Agent name · Agent commands** group; `/acp:` filters Agent commands. A command is sent only when you press send. The group disappears when disconnected or when the agent advertises no commands.
 - **Models:** the model button follows the ACP session's configuration options. Effort follows the agent's new config; switching back to native restores the model DSH had before. DSH global defaults are unchanged.
-- **Sessions and files:** each DSH session + agent + working directory keeps its own ACP context. When switching agents within a DSH conversation (or entering ACP from an existing native conversation), missed turns are automatically synced by default via a standard ACP `session/prompt` text block (configurable in **Plugin settings → Preferences**); explicitly starting a fresh session or loading/resuming a historical session skips prior DSH history. Text is capped at 256 KB, images/binaries at 10 MB each, audio at 25 MB, 40 MB per turn. Local session titles open a read-only replay; **Load** requests remote replay and **Resume** only resumes context. No old messages are written back into DSH history.
+- **Sessions and files:** each DSH session + agent + working directory keeps its own ACP context. When switching agents within a DSH conversation (or entering ACP from an existing native conversation), missed turns are automatically synced by default via a standard ACP `session/prompt` text block (configurable in **Plugin settings → Preferences**); explicitly starting a fresh session or loading/resuming a historical session skips prior DSH history. Handoff does not cut visible text at a fixed count or length. ACP activity linked by input ID includes intermediate text, tool status and change metadata, not raw tool logs. The receiving agent can still reject oversized prompts. Text attachments are capped at 256 KB, images/binaries at 10 MB each, audio at 25 MB, 40 MB per turn. Local session titles open a read-only replay; **Load** requests remote replay and **Resume** only resumes context. No old messages are written back into DSH history.
 - **Multi-root workspaces:** ACP uses the session's local working directory. Reordering workspace roots does not move a session or automatically grant access to the other roots.
 - **Idle release:** Each agent and working directory has an independent 15-minute idle timeout. Set it to 1–1440 minutes in **Plugin settings → Preferences**, or 0 to disable. Running tasks, approvals, sign-ins and active subtasks prevent release. The next message attempts to restore the same session. Agents with live sessions but no resume or load support stay running.
 - The plugin stores configuration in `agents.json` and sessions, events and replay data in SQLite under `DSH_HOME/acp-switch` (default `~/.dsh/acp-switch`). Credentials use the system keychain.
@@ -65,7 +65,7 @@ Command detection only checks for known executable names in `PATH`, Homebrew, NV
 ## Documentation
 
 - [Local ACP reference notes](../docs/ACP/) cover initialization, authentication, sessions, prompt turns, content, tool calls and elicitation. See the [ACP v1 specification](https://agentclientprotocol.com/protocol/v1/overview) for protocol requirements.
-- [RPC contract](../src/shared/contracts.ts), [Host interface](../src/host/dsh.ts), [Client types](../src/ui/types.ts), [Host/Client boundary](../src/host/bridge.ts).
+- [RPC contract](../packages/plugin-dsh/src/shared/contracts.ts), [Host interface](../packages/plugin-dsh/src/host/dsh.ts), [Client types](../packages/plugin-dsh/src/ui/types.ts), [Host/Client boundary](../packages/plugin-dsh/src/host/bridge.ts).
 - [Plugin market index](../docs/index.json) and [bundle icon](../docs/icons/dsh-acp-switch.svg).
 
 ## Development
@@ -84,19 +84,17 @@ corepack pnpm run build
 | `pnpm test` | Local mock agent and temporary-directory tests; gateway cases bind a temporary loopback port |
 | `pnpm run build` | Typecheck, then produce host ESM `dist/index.js` and client module `dist/client.js` |
 | `pnpm run registry:update` | Regenerate the trimmed registry snapshot from the [official registry](https://github.com/agentclientprotocol/registry) |
-| `pnpm run icons:update` | Re-download and sanitize official icons into `src/ui/icons.json` |
+| `pnpm run icons:update` | Re-download and sanitize official icons into `packages/plugin-dsh/src/ui/icons.json` |
 | `pnpm run test:browser` | With `DSH_TEST_URL` or `DSH_TEST_LOG`, drive an isolated DSH Web instance with Playwright |
 | `pnpm pack` | Rebuild and produce the distributable tarball |
 
-```text
-src/shared          RPC types, Zod validation, events, model mapping
-src/host            DSH plugin registration, owner checks, session binding, streaming
-src/core            Agent and session management, turn mutex/cancel, forms and approvals
-src/infrastructure  ACP SDK, subprocesses, SQLite, keychain, discovery, HTTP gateway
-src/ui              React components, state sync, input and model-directory adapters
-```
+The pnpm/Turborepo workspace keeps the root as the plugin distribution entry point. Root `src/` and `tests/` are reference copies. Change the workspace packages instead:
 
-React and the UI primitives are provided by the running DSH, not installed here. Rebuild after any host or client change. For Desktop development keep the local plugin link and `node_modules`; Web development can use `dsh plugin --profile web add ./`. When adding an RPC method, update the matching input schema in [contracts.ts](../src/shared/contracts.ts) and the result type.
+- [packages/core](../packages/core): standalone ACP handoff library with memory and SQLite journals, no DSH dependency.
+- [packages/plugin-dsh](../packages/plugin-dsh): host, ACP processes, UI and plugin tests.
+- [examples/standalone](../examples/standalone): three independent mock ACP processes. After building, run `pnpm --filter @acp-switch/standalone test`.
+
+React and the UI primitives are provided by the running DSH, not installed here. Rebuild after any host or client change. For Desktop development keep the local plugin link and `node_modules`; Web development can use `dsh plugin --profile web add ./`. When adding an RPC method, update the matching input schema in [contracts.ts](../packages/plugin-dsh/src/shared/contracts.ts) and the result type.
 
 ## Contributing
 
@@ -104,7 +102,7 @@ Issues and pull requests are welcome at [NateYip/dsh-acp-switch](https://github.
 
 1. Run `pnpm run typecheck`, `pnpm test` and `pnpm run build`.
 2. Keep [README.md](README.md) and [README.zh-CN.md](../README.zh-CN.md) in sync when changing install, usage or development steps.
-3. Regenerate [src/registry.json](../src/registry.json) and [src/ui/icons.json](../src/ui/icons.json) with their scripts and review the diff before release; official icons are bundled as sanitized inline SVG because the DSH Web CSP blocks remote images.
+3. Regenerate [src/registry.json](../packages/plugin-dsh/src/registry.json) and [src/ui/icons.json](../packages/plugin-dsh/src/ui/icons.json) with their scripts and review the diff before release; official icons are bundled as sanitized inline SVG because the DSH Web CSP blocks remote images.
 4. Update [locale/en.json](../locale/en.json), [locale/zh.json](../locale/zh.json) and [docs/index.json](../docs/index.json) when display metadata or the version changes, then verify with `pnpm pack --dry-run`.
 5. Never commit credentials, tokens or personal paths; keep owner-only checks and the approval flow intact.
 

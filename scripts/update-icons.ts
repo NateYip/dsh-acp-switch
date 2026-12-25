@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 type Snapshot = { agents: { id: string; icon?: string }[] }
 type IconData = { v: string; p?: Record<string, string>; b: string }
 const snapshot: Snapshot = JSON.parse(
-  await readFile(new URL('../src/registry.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../packages/plugin-dsh/src/registry.json', import.meta.url), 'utf8'),
 )
 const tags = new Set([
   'svg',
@@ -140,7 +140,7 @@ for (const a of snapshot.agents) {
   data[a.id] = sanitize(a.id, await res.text())
 }
 await writeFile(
-  new URL('../src/ui/icons.json', import.meta.url),
+  new URL('../packages/plugin-dsh/src/ui/icons.json', import.meta.url),
   JSON.stringify(data, null, 2) + '\n',
 )
 console.log('Wrote', Object.keys(data).length, 'official icons')

@@ -1,0 +1,30 @@
+# 技术选型与迁移依据
+
+对应 [迭代计划](task_plan.md)。首版选择可验证的最小依赖集，不预装可选方案。
+
+## 先复用，再补缺口
+
+| 能力 | 首选 | 实施时的验证条件 |
+| --- | --- | --- |
+| 多包与任务调度 | 已固定的 pnpm 10.34.10、[pnpm workspace](https://pnpm.io/workspaces)、[Turborepo](https://turborepo.com/docs/crafting-your-repository/structuring-a-repository) | 单锁文件、声明包依赖、仅从 exports 导入；用 Turbo 的任务图检查先构建依赖，避免根脚本递归。无需多 Git 仓、额外发布框架或远程缓存。 |
+| ACP | 已使用的 `@agentclientprotocol/sdk`、[标准会话](https://agentclientprotocol.com/protocol/v1/session-setup)、[提示轮次](https://agentclientprotocol.com/protocol/v1/prompt-turn) | 复用 SDK 类型、传输、生命周期和能力协商。`session/prompt` 是用户输入，不是导入跨 Agent 角色历史的 API；`load` 回放与原始实时记录分别处理。 |
+| 历史工具 | [官方 MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) 的稳定服务端包 `@modelcontextprotocol/server` + 已有 Zod | 先验证 Node 22.15、stdio、Agent 支持的协议版本、授权生命周期及打包。确认 DSH Electron 环境下可用的 Node 启动方式，不假设 `process.execPath` 是独立 Node。不要手写 MCP 握手或启动公共 HTTP 服务。 |
+| 存储与检索 | 已有 `node:sqlite`、事件分页、Zstd；先按授权范围精确读取，搜索按实测决定是否用 SQLite FTS5 | 原始 `events.data` 是压缩 BLOB，不直接做全文检索。索引只保留获准检索的内容与稳定定位符；验证环境支持、中文和代码片段匹配、索引清除与重建。未达要求时保留范围扫描，避免重造数据库或分词引擎。 |
+| 编译与测试 | 现有 esbuild、tsc、tsx、`node:test`、ACP 模拟进程和装包测试 | 复用测试框架；外部消费者从 tarball 引入 core，验证类型和运行时均不加载 DSH。通过包依赖和产物检查阻止反向依赖。 |
+
+只自行实现跨 Agent 身份映射、授权时间线、增量选择、回查引用、交付判定和宿主适配。引入新库前记录所填补的缺口、维护状态、许可证、兼容的最低运行时、产物体积与退出路径。
+
+## 现有代码的迁移风险
+
+- `src/host/context-handoff.ts` 以 DSH 为历史输入，用角色、显示名称和正文指纹匹配；纯工具步骤占条数，当前轮按末尾 user 数量移除。不要把这些假设搬进 core。以稳定输入 ID 排除当前消息，将同文重复输入、运行时提醒、重命名纳入夹具。
+- `src/host/stream-adapter.ts` 仅将部分尾部块交还 DSH；ACP 工具、计划、子任务等另记活动。现有水位从 `handoff.all` 推进，而交付使用裁剪后的 `prefix`。应以实际交付计划为准，区别取消、失败、非正常停止和不确定状态。
+- `src/infrastructure/storage/index.ts` 的 `details()` 按宿主轮次，`events()` 按 ACP 聊天，`history()` 又会将远端 replay 和本地后续事件拼接并重映射序号。不能拿回放页序号当永久 ID，也不能把整个绑定前的 ACP 聊天开放给当前会话。旧事件关联不全时标记缺口，不用时间戳猜测归属。
+- `src/infrastructure/acp/link.ts` 的 `options()` 目前从 Agent 配置取 MCP 列表，活动 session 会提前返回。应在创建、恢复、复用与撤权时分别验证连接范围。同一进程允许多会话，不能把正在使用的会话存在进程级可变全局变量里。
+- `package.json`、`build.ts`、`scripts/release.mjs`、`scripts/test-package.mjs` 和发布工作流均依赖根清单、版本、`dist/index.js` 与 `dist/client.js`。现有 esbuild 将生产依赖外置，故未发布 workspace 不能直接加入外置列表。验证 `prepare`、禁安装脚本、可选依赖缺失及脱离工作区安装；新增 MCP 入口也要包含在包内。
+
+## 哪些方案只借鉴，不直接绑定
+
+- [CASS](https://github.com/Dicklesworthstone/coding_agent_session_search) 的搜索、定位、展开值得借鉴，但检索引擎不管理本项目的交付进度。要接入先验证可索引自定义事件、按调用者隔离、删除同步和部署成本。
+- [DSH 原始会话接口](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/core/session/src/session.ts#L90-L99) 提供 `readEvents()`。插件可按授权读取宿主日志，不要求安装[默认关闭的实验搜索插件](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.4.0-alpha.1/packages/experimental/session-search)，也不让 core 依赖它。
+- [MCP-over-ACP](https://agentclientprotocol.com/rfds/mcp-over-acp) 是候选传输，不是交接协议。即使部分适配器支持，也要按连接协商，在独立适配器内演进。
+- [DSH Together 的交接实现](https://github.com/shkzhang/dsh-together/blob/534326685a2832189bb688f8b2e7f3275adb14bd/src/handoff-v2.ts) 有分页转录，但导出已设上限。我们要分页读取有权限的原始记录，而非分页读取截短的副本。
