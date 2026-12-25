@@ -269,3 +269,9 @@ export type ServiceState = {
   notice?: string
   gateway?: string
 }
+export type HandoffMark = {
+  tail: string[]
+  count: number
+  turn?: number
+  skipInitial?: boolean
+}

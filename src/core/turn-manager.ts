@@ -29,6 +29,7 @@ export class TurnManager {
     timeout = 300000,
     publish?: Publish,
     requestId: string = randomUUID(),
+    contextPrefix?: string,
   ): Promise<Answer> {
     check(!this.busy.has(id), 'error.busySession')
     const row = this.db.get(id)
@@ -112,10 +113,13 @@ export class TurnManager {
         s.publish = publish
         s.onActivity = arm
         turn.started = true
+        const blocks = contextPrefix
+          ? [{ type: 'text' as const, text: contextPrefix }, ...prompt]
+          : prompt
         try {
           const result = await l.request(
             'session/prompt',
-            { sessionId: row.sid, prompt },
+            { sessionId: row.sid, prompt: blocks },
             null,
             interrupt.signal,
           )

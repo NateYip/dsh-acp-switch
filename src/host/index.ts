@@ -32,7 +32,11 @@ export function apply(ctx: Host & PreferenceContext, config = Config({})) {
     ctx.get?.('subprocess'),
   )
   service.setIdleReleaseMinutes(preferences.get().idleReleaseMinutes)
-  const bridge = new NativeBridge(ctx, service)
+  const bridge = new NativeBridge(
+    ctx,
+    service,
+    () => preferences.get().syncSwitchContext,
+  )
   ctx.inject(['tools'], (scope) => {
     scope.tools.register(bridge.suggestions.tool())
   })

@@ -1,9 +1,20 @@
 import type { NativeBridge } from './bridge.js'
 
-import type { Block, Step, StreamEvent, StreamOptions } from './dsh.js'
+import type {
+  Block,
+  HistoryMessage,
+  Step,
+  StreamEvent,
+  StreamOptions,
+} from './dsh.js'
 import type { Event, Publish, Answer } from '../shared/events.js'
 import { problem, codeOf, formatMessage } from '../shared/check.js'
 import { fromDSH } from './references.js'
+import {
+  buildWatermark,
+  makeAssistantEntry,
+  planHandoff,
+} from './context-handoff.js'
 import {
   startTurnChanges,
   type TurnChangeTracker,
@@ -67,8 +78,18 @@ export async function* streamStep(
   bridge: NativeBridge,
   session: string,
   step: Step,
+  history?: readonly HistoryMessage[],
 ): AsyncGenerator<StreamEvent> {
   const { row, signal, request, turn } = step
+  const ownModel = 'ACP · ' + bridge.service.db.agent(row.agent).name
+  const handoff = planHandoff({
+    messages: history,
+    currentInputCount: step.input.length,
+    mark: bridge.db.handoff(session, row.id),
+    ownModel,
+    enabled: bridge.syncSwitchContext(),
+  })
+  const deliveredTexts: string[] = []
   type Chunk = Block & { message?: string | null; seq: number }
   const seenTools = new Set<string>()
   const toolEvents: Event[] = []
@@ -178,6 +199,7 @@ export async function* streamStep(
       300000,
       publish,
       request?.requestId,
+      handoff.prefix,
     )
     task = pending
     // Observe late rejection after an abort or early return without waiting
@@ -214,6 +236,7 @@ export async function* streamStep(
       signal.throwIfAborted()
       if (!part.text) continue
       if (block && (block.type !== part.type || message !== part.message)) {
+        if (block.type === 'text') deliveredTexts.push(block.text)
         yield { type: 'block-end', index, block }
         signal.throwIfAborted()
         block = undefined
@@ -233,7 +256,10 @@ export async function* streamStep(
       signal.throwIfAborted()
     }
     signal.throwIfAborted()
-    if (block) yield { type: 'block-end', index, block }
+    if (block) {
+      if (block.type === 'text') deliveredTexts.push(block.text)
+      yield { type: 'block-end', index, block }
+    }
     signal.throwIfAborted()
     if (
       (!block || block.type === 'reasoning') &&
@@ -247,6 +273,7 @@ export async function* streamStep(
       signal.throwIfAborted()
       yield { type: 'text-delta', index, text }
       signal.throwIfAborted()
+      deliveredTexts.push(text)
       yield { type: 'block-end', index, block: { type: 'text', text } }
     }
     signal.throwIfAborted()
@@ -273,6 +300,15 @@ export async function* streamStep(
     } else await tracker?.dispose().catch(() => {})
     if (delivered && !signal.aborted) {
       request?.resolve(delivered)
+      if (history?.length) {
+        const reply = makeAssistantEntry(ownModel, deliveredTexts)
+        const nextTranscript = reply ? [...handoff.all, reply] : handoff.all
+        bridge.db.setHandoff(
+          session,
+          row.id,
+          buildWatermark(nextTranscript, turn),
+        )
+      }
       if (trailing.length)
         bridge.db.trimTurnActivity(
           session,

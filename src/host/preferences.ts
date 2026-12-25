@@ -16,6 +16,9 @@ export const Config = Schema.object({
   follow: Schema.boolean().default(defaults.follow).volatile(),
   showChildren: Schema.boolean().default(defaults.showChildren).volatile(),
   showUsage: Schema.boolean().default(defaults.showUsage).volatile(),
+  syncSwitchContext: Schema.boolean()
+    .default(defaults.syncSwitchContext)
+    .volatile(),
   idleReleaseMinutes: Schema.number()
     .step(1)
     .min(0)
@@ -53,6 +56,7 @@ function snapshot(config: ReturnType<typeof Config>): Preferences {
     follow: config.follow.get(),
     showChildren: config.showChildren.get(),
     showUsage: config.showUsage.get(),
+    syncSwitchContext: config.syncSwitchContext.get(),
     idleReleaseMinutes: config.idleReleaseMinutes.get(),
     gatewayPort: config.gatewayPort.get(),
   }
