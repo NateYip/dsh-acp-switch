@@ -237,7 +237,7 @@ try {
     .first()
     .waitFor()
   await picker.click()
-  await page.getByText('会话与登录', { exact: true }).first().click()
+  await page.getByText('Agent 设置', { exact: true }).first().click()
   await button('改名').click()
   await dialog.getByLabel('ACP 会话标题').fill('改名   回归')
   await button('保存').click()

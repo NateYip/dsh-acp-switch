@@ -34,7 +34,7 @@ After installing a new bundle, reload the plugin or restart DSH; after rebuildin
 2. Pick an entry under **Found locally** or **ACP Registry**, then **Review settings** to check the command, arguments and source. Choose **Add only** or **Add and use**.
 3. `npx`/`uvx` entries may download third-party code on first use; binary-only entries need installing from their homepage and then **Scan again**. Only run programs you trust.
 4. Shortcuts: type `/acp CodeBuddy` in the composer to search the catalog, or ask the native agent in a DSH session (for example, “Help me add Codex”) to get a review card above the composer. **Add manually** accepts one command line such as `codebuddy --acp`.
-5. With an agent selected, type `/` for its slash commands, use the model button to change model/effort, and `@./` for ACP attachments. **Sessions and sign-in** handles sign-in, connection tests and workspace sessions.
+5. With an agent selected, type `/` for its slash commands, use the model button to change model/effort, and `@./` for ACP attachments. **Agent settings** handles connection status, sign-in, reconnect/force reset and workspace sessions.
 6. Switch back to **DSH native** at any time; the previous model and the native history are restored.
 
 Command detection only checks for known executable names in `PATH`, Homebrew, NVM, Volta, Bun and common user `bin` directories. It never runs a candidate: the process starts and the ACP handshake happens only when you use or test the agent.
@@ -55,12 +55,12 @@ Command detection only checks for known executable names in `PATH`, Homebrew, NV
 ## ACP v1 sessions and tasks
 
 - Text and reasoning stream through DSH as the agent produces them. Tool and subagent activity arrives over SSE. Menus, approvals and the sign-in terminal fetch changes on notification. After a reconnect, the plugin catches up from local history. If DSH runs behind a reverse proxy, disable response buffering for `/api/acp-switch/stream`.
-- In **Sessions and sign-in**, choose **Rename** beside a local or remote ACP session if the agent supports renaming. The saved title comes from the agent. Live notices appear only in the current session and can be dismissed. They stay out of history.
+- In **Agent settings**, choose **Rename** beside a local or remote ACP session if the agent supports renaming. The saved title comes from the agent. Live notices appear only in the current session and can be dismissed. They stay out of history.
 - Stopping a turn targets its session. If the agent fails to acknowledge cancellation, the plugin isolates that session and leaves other sessions running. If the session cannot be resumed, start a new one or reconnect once other tasks have finished.
 - Expand tool calls to inspect file reads, diffs and terminal output. Standard allow and reject decisions use DSH approval cards. Custom choices retain all agent options. Local tools still require opt-in and approval per operation.
 - Checklist and Markdown plans update or disappear by ID. Expand **Context compaction** to see the status, summary or error reported by the agent. The agent handles compaction and the plugin retains local history.
 - Open **Subagents** above the composer for task states, messages and tool activity. You can answer child approval requests and forms. **Stop subtask** appears only when the agent grants cancellation on the current connection. Replaying history grants no control.
-- If the agent and host support interactive login, open **Sessions and sign-in → Sign-in and keychain**. Review the program, arguments and additional environment variables before choosing **Open sign-in terminal**. Login uses a separate terminal even when local tools are off. Closing the panel cancels login. A successful exit reconnects the agent in this workspace. Terminal login input and output stay out of chat history.
+- If the agent and host support interactive login, open **Agent settings → Sign-in and keychain**. Review the program, arguments and additional environment variables before choosing **Open sign-in terminal**. Login uses a separate terminal even when local tools are off. Closing the panel cancels login. A successful exit reconnects the agent in this workspace. Terminal login input and output stay out of chat history.
 
 ## Documentation
 

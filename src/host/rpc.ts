@@ -92,6 +92,8 @@ export function registerRpc(
             bridge.db.changed()
             break
           case 'bind':
+          case 'reconnect':
+          case 'reset':
           case 'config':
           case 'dismiss':
           case 'dismissNotice':

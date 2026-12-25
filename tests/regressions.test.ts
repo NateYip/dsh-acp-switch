@@ -6,8 +6,11 @@ import { parseCall } from '../src/shared/contracts.js'
 import { fileRef } from '../src/host/references.js'
 import { fixture, fakeHost } from './fixture.js'
 import { NativeBridge } from '../src/host/bridge.js'
-import { streamStep } from '../src/host/stream-adapter.js'
-import type { StreamEvent } from '../src/host/dsh.js'
+import { Adapter, streamStep } from '../src/host/stream-adapter.js'
+import { TurnManager } from '../src/core/turn-manager.js'
+import type { Agent, StreamEvent } from '../src/host/dsh.js'
+import type { Link } from '../src/infrastructure/acp/link.js'
+import type { Storage } from '../src/infrastructure/storage/index.js'
 
 test(
   'a silent ACP peer does not hold the request open past its deadline',
@@ -133,4 +136,136 @@ test('native streaming emits a single text block and indexes tool updates for th
     ['tool_call', 'tool_call_update', 'turn_changes'],
   )
   assert.deepEqual(s.db.details('s', 8), [])
+})
+
+test('adapter advertises pass-through contextWindow for resolveModel without polluting prepareCall', async (t) => {
+  const { s } = await fixture(t)
+  const bridge = new NativeBridge(
+    fakeHost({ llm: { registerAdapter() {} }, on() {} }),
+    s,
+  )
+  const adapter = new Adapter(bridge)
+  const resolved = await adapter.resolveModel('acp-switch', 'ACP · Cursor')
+  assert.equal(Number.isInteger(resolved.context?.contextWindow), true)
+  assert.ok((resolved.context?.contextWindow ?? 0) >= 1_000_000)
+
+  const prepared = await adapter.prepareCall('acp-switch', 'ACP · Cursor')
+  assert.equal('context' in prepared.model, false)
+})
+
+test('queued inbox messages report exact busyReason, block bind with error.busyQueue, and recover via reset and reconnect', async (t) => {
+  const { s, a, cwd } = await fixture(t)
+  let selection = { provider: 'deepseek', model: 'deepseek-chat' }
+  const nextTurn: unknown[] = []
+  const nextStep: unknown[] = []
+  let cancelled = 0
+  const agent: Agent = {
+    id: 'sess-1',
+    session: { sessionId: 'sess-1' },
+    status: 'idle',
+    inbox: {
+      nextTurn,
+      nextStep,
+      clear() {
+        nextTurn.length = 0
+        nextStep.length = 0
+      },
+    },
+    cancel() {
+      cancelled++
+      nextTurn.length = 0
+      nextStep.length = 0
+    },
+    model: {
+      current: () => selection,
+      select(next) {
+        selection = next
+      },
+    },
+  }
+  const agents = new Map<string, Agent>([['sess-1', agent]])
+  const bridge = new NativeBridge(
+    fakeHost({
+      llm: { registerAdapter() {} },
+      on() {},
+      agents,
+      workingDirectory: { get: () => cwd, host: () => undefined },
+      sessionController: {
+        resolveAgent: async (id) => ({ agent: agents.get(id) }),
+        prompt: async () => {},
+      },
+    }),
+    s,
+  )
+
+  await bridge.call('bind', { session: 'sess-1', agent: a.id })
+  const connectedMenu = await bridge.call('menu', { session: 'sess-1' })
+  assert.equal(connectedMenu.connectionState, 'connected')
+  assert.equal(connectedMenu.busy, false)
+  assert.equal(connectedMenu.busyReason, null)
+
+  // Simulate a returned message left in inbox after a failed pre-step while DSH is idle.
+  nextTurn.push({ id: 'msg-1', text: 'stuck' })
+  const queuedMenu = await bridge.call('menu', { session: 'sess-1' })
+  assert.equal(queuedMenu.busy, true)
+  assert.equal(queuedMenu.busyReason, 'queued')
+  assert.equal(queuedMenu.queuedCount, 1)
+  assert.equal(queuedMenu.dshStatus, 'idle')
+
+  await assert.rejects(
+    bridge.call('bind', { session: 'sess-1', agent: '' }),
+    { key: 'error.busyQueue' },
+  )
+
+  await bridge.call('reset', { session: 'sess-1', disconnect: true })
+  assert.equal(cancelled, 1)
+  assert.equal(nextTurn.length, 0)
+  const resetMenu = await bridge.call('menu', { session: 'sess-1' })
+  assert.equal(resetMenu.busy, false)
+  assert.equal(resetMenu.busyReason, null)
+  assert.equal(resetMenu.connectionState, 'disconnected')
+
+  // Reconnect restores the ACP link and session cleanly.
+  await bridge.call('reconnect', { session: 'sess-1' })
+  const reconnectedMenu = await bridge.call('menu', { session: 'sess-1' })
+  assert.equal(reconnectedMenu.connectionState, 'connected')
+  assert.equal(reconnectedMenu.active, true)
+
+  // Switching back to native now succeeds cleanly.
+  await bridge.call('bind', { session: 'sess-1', agent: '' })
+  assert.deepEqual(selection, { provider: 'deepseek', model: 'deepseek-chat' })
+})
+
+test('cancelling TurnManager before link.ready immediately releases busy instead of hanging', async () => {
+  const row = {
+    id: 'chat-prestart',
+    agent: 'cursor',
+    cwd: '/tmp',
+    sid: 'sid-prestart',
+    title: 'Test',
+    updated: Date.now(),
+    meta: '{}',
+  }
+  const db = {
+    get: () => row,
+    linked: () => 'sess-prestart',
+    changed: () => {},
+    append: () => 1,
+    draft: () => {},
+    setTitle: () => {},
+    touch: () => {},
+  } as unknown as Storage
+  const neverReady = new Promise<Link>(() => {})
+  const link = {
+    ready: neverReady,
+    questions: { cancel: () => {} },
+    tools: { close: () => {} },
+    isolate: () => {},
+  } as unknown as Link
+  const manager = new TurnManager(db, () => link)
+  const pending = manager.prompt(row.id, { text: 'hello' }, false, 60_000)
+  assert.equal(manager.busy.has(row.id), true)
+  manager.cancel(row)
+  await assert.rejects(pending, { key: 'error.cancelled' })
+  assert.equal(manager.busy.has(row.id), false)
 })

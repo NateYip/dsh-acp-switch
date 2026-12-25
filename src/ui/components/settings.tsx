@@ -16,7 +16,7 @@ import { choices, modelControls } from '../../shared/model-options.js'
 import { Activity } from './messages.js'
 import { LoginAction } from './login-terminal.js'
 import { AgentIcon } from './icon.js'
-import { followsFiles } from '../hooks/use-session.js'
+import { busyLabel, followsFiles } from '../hooks/use-session.js'
 
 import type { Props } from '../types.js'
 import type { StoredEvent, Chat, Config } from '../../shared/events.js'
@@ -586,19 +586,33 @@ export function Manage({ s, bus }: Props) {
       </div>
       <div className="acp-tint">
         <div className="acp-line">
-          <StateDot state={s.pending ? 'ongoing' : s.info ? 'done' : 'idle'} />
+          <StateDot
+            state={
+              s.pending ||
+              s.connectionState === 'connecting' ||
+              (!!current && !!s.busyReason && s.busyReason !== 'queued')
+                ? 'ongoing'
+                : current && s.busyReason === 'queued'
+                  ? 'warning'
+                  : s.info
+                    ? 'done'
+                    : 'idle'
+            }
+          />
           <strong className="acp-grow">
             {s.pending
               ? t('settings.working')
-              : s.info
-                ? t('settings.connected', {
-                    name:
-                      s.info.agentInfo?.title ||
-                      s.info.agentInfo?.name ||
-                      a.name,
-                    version: s.info.protocolVersion,
-                  })
-                : t('settings.disconnected')}
+              : s.connectionState === 'connecting'
+                ? t('menu.statusConnecting')
+                : s.info
+                  ? t('settings.connected', {
+                      name:
+                        s.info.agentInfo?.title ||
+                        s.info.agentInfo?.name ||
+                        a.name,
+                      version: s.info.protocolVersion,
+                    })
+                  : t('settings.disconnected')}
           </strong>
           <Button
             size="sm"
@@ -608,6 +622,16 @@ export function Manage({ s, bus }: Props) {
             {t('settings.edit')}
           </Button>
         </div>
+        {current && (
+          <small>
+            {busyLabel(s) ||
+              (s.active
+                ? t('settings.sessionActive')
+                : s.connectionState === 'standby'
+                  ? t('settings.standby')
+                  : t('settings.disconnected'))}
+          </small>
+        )}
         <code>{formatCommand(a)}</code>
         <small>{s.cwd}</small>
       </div>
@@ -617,12 +641,44 @@ export function Manage({ s, bus }: Props) {
         </small>
       )}
       <div className="acp-actions">
-        <Button
-          disabled={disabled}
-          onClick={() => bus.run(s.info ? 'disconnect' : 'connect', {})}
-        >
-          {s.info ? t('settings.disconnect') : t('settings.testConnection')}
-        </Button>
+        {current ? (
+          <Button
+            disabled={disabled}
+            onClick={() =>
+              bus.run('reconnect', {}, () =>
+                bus.update({ message: () => t('settings.reconnected') }),
+              )
+            }
+          >
+            {t('settings.reconnect')}
+          </Button>
+        ) : (
+          <Button
+            disabled={disabled}
+            onClick={() => bus.run(s.info ? 'disconnect' : 'connect', {})}
+          >
+            {s.info ? t('settings.disconnect') : t('settings.testConnection')}
+          </Button>
+        )}
+        {current && s.info && (
+          <Button
+            disabled={disabled}
+            onClick={() => bus.run('disconnect', {})}
+          >
+            {t('settings.disconnect')}
+          </Button>
+        )}
+        {(current || s.busy || s.pending || s.info) && (
+          <Button
+            onClick={() =>
+              bus.run('reset', { disconnect: true }, () =>
+                bus.update({ message: () => t('settings.resetDone') }),
+              )
+            }
+          >
+            {t('settings.forceReset')}
+          </Button>
+        )}
         {current && (
           <Button disabled={disabled} onClick={() => bind({ agent: '' })}>
             {t('settings.switchNative')}
