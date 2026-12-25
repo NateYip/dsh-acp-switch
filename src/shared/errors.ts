@@ -13,7 +13,7 @@ export const zh = {
   'error.command': '请填写启动命令',
   'error.selectAgent': '请重新选择 Agent',
   'error.launchChanged': '启动命令发生变化，请重新检测并确认',
-  'error.existingAgent': '配置已存在，请在会话与登录 中选择',
+  'error.existingAgent': '配置已存在，请在「Agent 设置」中选择',
   'error.mainSession': '请在主会话中操作',
   'error.agentName': '请输入 Agent 名称',
   'error.closed': '连接已关闭',
@@ -58,6 +58,12 @@ export const zh = {
   'error.sessionChanged': '当前 ACP 会话已变化',
   'error.reselect': '当前 ACP 会话已变化，请重新选择',
   'error.switchLater': '请在当前任务结束后切换',
+  'error.busyQueue':
+    '会话队列中有待处理消息（可能是上轮失败退回），请先清空队列或强制重置后再切换',
+  'error.busyCancelling': '正在停止当前 ACP 任务，请稍候或点击强制重置',
+  'error.busyAcp': '当前 ACP 任务仍在后台执行，请先停止或强制重置后再切换',
+  'error.busyExternal': '当前会话正在处理网关请求，请等待结束后再切换',
+  'error.reconnecting': '正在重新连接 Agent',
   'error.unbind': '请先解除其他会话的绑定',
   'error.boundOnly': 'ACP 仅接收已绑定会话的本轮用户消息',
   'error.missingCwd': '缺少工作目录',
@@ -101,7 +107,7 @@ export const zh = {
   'error.linksOnly': 'Agent 仅支持文件链接，请通过 @ 选择本地文件',
   'error.empty': '请输入消息',
   'error.backlog': '消息积压过多，已停止当前任务',
-  'error.signInAgain': '请打开 Agent 菜单，在「会话与登录」中重新登录',
+  'error.signInAgain': '请打开 Agent 菜单，在「Agent 设置」中重新登录',
   'error.sensitive': '敏感变量请使用钥匙串',
   'error.mcpSecret': 'MCP 配置不可存放凭据',
   'error.mcpUrl': 'MCP 地址不可含凭据',
@@ -164,7 +170,7 @@ export const en = {
   'error.selectAgent': 'Select the agent again',
   'error.launchChanged': 'The launch command changed. Scan again and confirm.',
   'error.existingAgent':
-    'This configuration already exists. Select it in Sessions and sign-in.',
+    'This configuration already exists. Select it in Agent settings.',
   'error.mainSession': 'Use the main session for this action',
   'error.agentName': 'Enter an agent name',
   'error.closed': 'Connection closed',
@@ -216,6 +222,15 @@ export const en = {
   'error.sessionChanged': 'The ACP session changed',
   'error.reselect': 'The ACP session changed. Select again.',
   'error.switchLater': 'Wait for the current task to finish before switching',
+  'error.busyQueue':
+    'Queued messages are still pending (for example from a failed turn). Clear the queue or reset before switching.',
+  'error.busyCancelling':
+    'Stopping the current ACP task. Wait a moment or force reset.',
+  'error.busyAcp':
+    'An ACP task is still running in the background. Stop or force reset before switching.',
+  'error.busyExternal':
+    'A gateway request is running in this session. Wait for it to finish before switching.',
+  'error.reconnecting': 'Reconnecting to the agent',
   'error.unbind': 'Unbind the other session first',
   'error.boundOnly':
     'ACP only accepts user messages from the current turn of the bound session',
@@ -263,7 +278,7 @@ export const en = {
   'error.backlog':
     'Too many queued messages. The current task has been stopped.',
   'error.signInAgain':
-    'Open the agent menu and sign in again under Sessions and sign-in',
+    'Open the agent menu and sign in again under Agent settings',
   'error.sensitive': 'Use the keychain for sensitive variables',
   'error.mcpSecret': 'MCP configurations cannot contain credentials',
   'error.mcpUrl': 'MCP URLs cannot contain credentials',

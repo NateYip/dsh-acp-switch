@@ -49,6 +49,7 @@ export function channel(
   scope: string | null,
   rpc: Rpc,
   streamId?: string,
+  reconnectStream?: () => void,
 ): Channel {
   // The plugin page is root-scoped. Never invent a composer or send a session id.
   const global = scope === null
@@ -209,31 +210,53 @@ export function channel(
     if (!global) void refresh()
   }
   const close = () => show(null)
+  let activeAbort: AbortController | null = null
+  let activeBlock: { reason: string } | undefined
   const run: Run = async (method, args, then, quiet = false) => {
-    if (state.pending && method !== 'answer')
+    const isReset = method === 'reset'
+    if (state.pending && method !== 'answer' && !isReset)
       return {
         ok: false,
         error: { code: 'acp/busy', message: t('error.pending') },
       }
+    const registry = global ? undefined : ctx.conversation.blocks
+    if (isReset) {
+      activeAbort?.abort()
+      if (activeBlock && registry?.storeFor(session).getSnapshot() === activeBlock)
+        registry.set(session, undefined)
+      activeBlock = undefined
+      if (state.streamClosed) reconnectStream?.()
+    } else if (method === 'reconnect' && state.streamClosed) {
+      reconnectStream?.()
+    }
     const changing = [
       'bind',
       'adopt',
+      'reconnect',
       'forget',
       'close',
       'delete',
       'config',
     ].includes(method)
-    const registry = global ? undefined : ctx.conversation.blocks
     const block = {
       reason:
-        method === 'config' ? t('error.updating') : t('error.switchAgent'),
+        method === 'config'
+          ? t('error.updating')
+          : method === 'reconnect'
+            ? t('error.reconnecting')
+            : t('error.switchAgent'),
     }
     const lock =
       changing && registry && !registry.storeFor(session).getSnapshot()
-    if (lock) registry.set(session, block)
-    if (method !== 'answer')
+    if (lock) {
+      activeBlock = block
+      registry.set(session, block)
+    }
+    const controller = new AbortController()
+    if (method !== 'answer') {
+      activeAbort = controller
       update({ pending: true, operation: method, error: null, message: null })
-    else update({ error: null })
+    } else update({ error: null })
     try {
       if (global && !allowed.has(method))
         throw new AcpError('error.unknownOperation')
@@ -242,16 +265,28 @@ export function channel(
       if (method === 'adopt') {
         const saved =
           'registryId' in data && data.registryId
-            ? await rpc('addPreset', {
-                ...data,
-                session,
-              } as Params<'addPreset'>)
-            : await rpc('add', { ...data, session } as Params<'add'>)
+            ? await rpc(
+                'addPreset',
+                {
+                  ...data,
+                  session,
+                } as Params<'addPreset'>,
+                controller.signal,
+              )
+            : await rpc(
+                'add',
+                { ...data, session } as Params<'add'>,
+                controller.signal,
+              )
         show('manage', saved.id)
-        value = (await rpc('bind', {
-          session,
-          agent: saved.id,
-        })) as Outputs[typeof method]
+        value = (await rpc(
+          'bind',
+          {
+            session,
+            agent: saved.id,
+          },
+          controller.signal,
+        )) as Outputs[typeof method]
       } else
         value = (await rpc(
           method as Method,
@@ -265,10 +300,21 @@ export function channel(
                 agent: state.managed || state.selected?.agent,
                 ...data,
               } as Params<Method>),
+          controller.signal,
         )) as Outputs[typeof method]
       await then?.(value)
       return { ok: true, value }
     } catch (e) {
+      if (controller.signal.aborted) {
+        return {
+          ok: false,
+          error: {
+            code: 'acp/cancelled',
+            message: t('error.cancelled'),
+            details: {},
+          },
+        }
+      }
       if (
         !global &&
         method === 'bind' &&
@@ -290,12 +336,17 @@ export function channel(
     } finally {
       // Keep the composer and selection locked until they agree on the
       // new binding and the model options returned by the agent.
+      const current = method === 'answer' || activeAbort === controller
       try {
-        await refresh()
+        if (current) await refresh()
       } finally {
         if (lock && registry.storeFor(session).getSnapshot() === block)
           registry.set(session, undefined)
-        if (method !== 'answer') update({ pending: false, operation: null })
+        if (activeBlock === block) activeBlock = undefined
+        if (method !== 'answer' && activeAbort === controller) {
+          activeAbort = null
+          update({ pending: false, operation: null })
+        }
       }
     }
   }
@@ -421,6 +472,7 @@ export function channel(
     },
     update,
     refresh,
+    reconnectStream,
     run,
   }
 }

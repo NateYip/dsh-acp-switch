@@ -188,6 +188,14 @@ export class NativeBridge extends SessionBinding {
 
     if (method === 'history') return this.service.db.history(p.id, p.after)
     if (method === 'bind') return this.bind(p)
+    if (method === 'reconnect') return this.reconnect(p.session)
+    if (method === 'reset') {
+      this.steps.delete(p.session)
+      this.streaming.delete(p.session)
+      this.resetSession(p.session, p.disconnect)
+      this.db.changed(p.session)
+      return
+    }
     if (method === 'childEvents') {
       const row = this.current(p.session)
       check(
@@ -217,15 +225,7 @@ export class NativeBridge extends SessionBinding {
       const live = this.ctx.agents.get(p.session)
       if (live)
         check(localRoot(this.ctx, live) === selected.cwd, 'error.cwdChanged')
-      check(
-        !this.switching.has(p.session) &&
-          ![...this.external.values()].some((r) => r.session === p.session) &&
-          (!live ||
-            (live.status === 'idle' &&
-              !live.inbox.nextTurn.length &&
-              !live.inbox.nextStep.length)),
-        'error.switchLater',
-      )
+      this.ensureIdle(p.session, live, selected, true)
       this.switching.add(p.session)
       try {
         return await this.service.execute(call)
@@ -258,6 +258,22 @@ export class NativeBridge extends SessionBinding {
         ? this.service.db.list(cwd).filter((c) => c.agent === agent)
         : []
       const turnVersions = this.db.turnVersions(p.session)
+      const busyReason = this.busyReasonOf(p.session, live, selected, true)
+      const queuedCount =
+        (live?.inbox.nextTurn.length ?? 0) + (live?.inbox.nextStep.length ?? 0)
+      const connectionState =
+        pending && pending.target === agent && pending.cwd === cwd
+          ? ('connecting' as const)
+          : !link || link.closed
+            ? ('disconnected' as const)
+            : !link.info || link.creating > 0 || link.replay.size > 0
+              ? ('connecting' as const)
+              : selected &&
+                  selected.agent === agent &&
+                  cwd === selected.cwd &&
+                  !state
+                ? ('standby' as const)
+                : ('connected' as const)
       return {
         proposal: this.suggestions.get(p.session),
         activeTurn: this.streaming.get(p.session) ?? null,
@@ -302,10 +318,11 @@ export class NativeBridge extends SessionBinding {
               modes: state.modes,
             }
           : null,
-        busy:
-          (live && live.status !== 'idle') ||
-          this.switching.has(p.session) ||
-          (!!selected && this.service.busy.has(selected.id)),
+        busy: busyReason !== null,
+        busyReason,
+        queuedCount,
+        connectionState,
+        dshStatus: live?.status,
         questions: [...this.service.links.values()].flatMap((l) =>
           l.questions
             .items()

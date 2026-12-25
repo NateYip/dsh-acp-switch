@@ -59,6 +59,10 @@ const schemas = {
     sid: id.optional(),
     mode: mode.optional(),
   }),
+  reconnect: session,
+  reset: session.extend({
+    disconnect: z.boolean().optional(),
+  }),
   command: session.extend({
     id,
     commandRevision: id,
@@ -154,6 +158,8 @@ export interface Results {
   savePreferences: void
   menu: Menu
   bind: Chat | undefined
+  reconnect: void
+  reset: void
   command: void
   dismiss: void
   dismissNotice: void

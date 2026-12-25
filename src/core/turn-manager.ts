@@ -32,12 +32,36 @@ export class TurnManager {
   ): Promise<Answer> {
     check(!this.busy.has(id), 'error.busySession')
     const row = this.db.get(id)
-    const turn: Turn = { requestId, publish }
+    const interrupt = new AbortController()
+    const turn: Turn = { requestId, publish, interrupt }
     this.busy.set(id, turn)
     let timer: NodeJS.Timeout | undefined,
       releaseLink: (() => void) | undefined,
       task: Promise<Answer> | undefined,
       settled = false
+    const abortable = <T>(promise: Promise<T>): Promise<T> => {
+      if (interrupt.signal.aborted) {
+        promise.catch(() => {})
+        return Promise.reject(problem('error.cancelled'))
+      }
+      return new Promise<T>((resolve, reject) => {
+        const onAbort = () => {
+          promise.catch(() => {})
+          reject(problem('error.cancelled'))
+        }
+        interrupt.signal.addEventListener('abort', onAbort, { once: true })
+        promise.then(
+          (value) => {
+            interrupt.signal.removeEventListener('abort', onAbort)
+            resolve(value)
+          },
+          (error) => {
+            interrupt.signal.removeEventListener('abort', onAbort)
+            reject(error)
+          },
+        )
+      })
+    }
     const idleTimeout = Promise.withResolvers<never>()
     // Idle watchdog: reset on any live session update, and pause while waiting
     // on a user approval or elicitation prompt so long tasks never get cut off.
@@ -62,15 +86,13 @@ export class TurnManager {
         // Include attachment preparation and cancellation grace, even when
         // there is no ACP request in flight yet.
         releaseLink = turn.link.idle?.hold()
-        const l = await turn.link.ready
+        const l = await abortable(turn.link.ready)
         arm()
-        const { prompt, event } = await prepare(
-          row.cwd,
-          input,
-          l.caps.promptCapabilities,
+        const { prompt, event } = await abortable(
+          prepare(row.cwd, input, l.caps.promptCapabilities),
         )
         check(!turn.cancelled, 'error.cancelled')
-        await l.open(row)
+        await abortable(l.open(row))
         arm()
         check(!turn.cancelled, 'error.cancelled')
         const s = l.sessions.get(row.sid)!
@@ -90,13 +112,12 @@ export class TurnManager {
         s.publish = publish
         s.onActivity = arm
         turn.started = true
-        turn.interrupt = new AbortController()
         try {
           const result = await l.request(
             'session/prompt',
             { sessionId: row.sid, prompt },
             null,
-            turn.interrupt.signal,
+            interrupt.signal,
           )
           const stop = { sessionUpdate: 'stop' as const, ...result }
           const seq = this.db.append(id, stop)
@@ -156,33 +177,50 @@ export class TurnManager {
       else release()
     }
   }
-  cancel(row: Chat) {
+  cancel(row: Chat, force = false) {
     const t = this.busy.get(row.id)
-    if (!t || t.cancelled || t.configuring) return
+    if (!t) return
+    if (t.configuring) {
+      if (!force) return
+      this.busy.delete(row.id)
+      if (!this.closed) this.db.changed(this.db.linked(row.id))
+      return
+    }
+    if (t.cancelled && !force) return
+    const firstCancel = !t.cancelled
     t.cancelled = true
     const l = t.link
-    if (!l) return
-    l.questions.cancel(row.sid)
-    l.tools.close(row.sid)
-    if (t.started) {
+    if (l) {
+      l.questions.cancel(row.sid)
+      l.tools.close(row.sid)
+    }
+    if (!t.started) {
+      t.interrupt?.abort()
+      return
+    }
+    const isolate = () => {
+      clearTimeout(t.grace)
+      t.grace = undefined
+      if (this.busy.get(row.id) !== t) return
+      if (t.interrupt && !t.interrupt.signal.aborted) t.interrupt.abort()
+      l?.isolate(row.sid)
+    }
+    if (force) {
+      isolate()
+      if (this.busy.get(row.id) === t) this.busy.delete(row.id)
+      if (!this.closed) this.db.changed(this.db.linked(row.id))
+      return
+    }
+    if (firstCancel) {
       const event: Event = { sessionUpdate: 'cancelling' }
       const seq = this.db.append(row.id, event)
       t.publish?.(event, seq)
-      const isolate = () => {
-        if (
-          this.busy.get(row.id) !== t ||
-          !t.interrupt ||
-          t.interrupt.signal.aborted
-        )
-          return
-        t.interrupt.abort()
-        l.isolate(row.sid)
-      }
-      t.grace = setTimeout(isolate, t.timeout ? 1000 : 4000)
-      t.grace.unref()
-      l.conn.agent
-        .notify('session/cancel', { sessionId: row.sid })
-        .catch(isolate)
     }
+    if (!l) return
+    t.grace = setTimeout(isolate, t.timeout ? 1000 : 4000)
+    t.grace.unref()
+    l.conn.agent
+      .notify('session/cancel', { sessionId: row.sid })
+      .catch(isolate)
   }
 }

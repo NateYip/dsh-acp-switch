@@ -48,6 +48,7 @@ export interface Channel {
   show(page: View | null, managed?: string | null, params?: FormDefaults): void
   close(): void
   refresh(): Promise<void>
+  reconnectStream?(): void
   subscribe(listener: Listener): Listener
   onFrame(listener: (frame: LiveFrame) => void): Listener
   receiveFrame(frame: LiveFrame): void

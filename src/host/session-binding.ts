@@ -3,7 +3,7 @@ import { problem, check } from '../shared/check.js'
 import type { Payload } from '../shared/contracts.js'
 import { isAbsolute, resolve } from 'node:path'
 import type { Host, Agent, ExternalRequest } from './dsh.js'
-import type { Chat, Answer } from '../shared/events.js'
+import type { Chat, Answer, BusyReason, Binding } from '../shared/events.js'
 import type { Service } from '../core/service.js'
 export const provider = 'acp-switch'
 export const localRoot = (ctx: Host, agent: Agent, locale?: string) => {
@@ -33,6 +33,7 @@ export class SessionBinding {
     { target: string; cwd: string; sid?: string }
   >()
   protected switching = new Set<string>()
+  protected resetSeq = new Map<string, number>()
   private titleSync = new Map<
     string,
     {
@@ -131,6 +132,56 @@ export class SessionBinding {
     check(result.agent, 'error.workspace')
     return result.agent
   }
+  protected busyReasonOf(
+    session: string,
+    agent: Agent | undefined,
+    prior: Binding | null | undefined,
+    includeSwitching = true,
+  ): BusyReason | null {
+    if (
+      includeSwitching &&
+      (this.switching.has(session) || this.connecting.has(session))
+    )
+      return 'switching'
+    if ([...this.external.values()].some((r) => r.session === session))
+      return 'external'
+    const turn = prior ? this.service.busy.get(prior.id) : undefined
+    if (turn) {
+      if (turn.cancelled) return 'cancelling'
+      if (turn.configuring) return 'configuring'
+      return 'turn'
+    }
+    if (agent) {
+      if (agent.status !== 'idle') return 'dshRunning'
+      if (agent.inbox.nextTurn.length || agent.inbox.nextStep.length)
+        return 'queued'
+    }
+    return null
+  }
+  protected ensureIdle(
+    session: string,
+    agent: Agent | undefined,
+    prior: Binding | null | undefined,
+    includeSwitching = false,
+  ) {
+    const reason = this.busyReasonOf(session, agent, prior, includeSwitching)
+    if (!reason) return
+    switch (reason) {
+      case 'switching':
+        throw problem('error.switching')
+      case 'external':
+        throw problem('error.busyExternal')
+      case 'cancelling':
+        throw problem('error.busyCancelling')
+      case 'configuring':
+      case 'turn':
+        throw problem('error.busyAcp')
+      case 'queued':
+        throw problem('error.busyQueue')
+      case 'dshRunning':
+        throw problem('error.switchLater')
+    }
+  }
   async bind({
     session,
     agent: target,
@@ -141,18 +192,11 @@ export class SessionBinding {
   }: Payload<'bind'>) {
     check(!this.switching.has(session), 'error.switching')
     this.switching.add(session)
+    const seq = this.resetSeq.get(session) ?? 0
     try {
       const agent = await this.resolve(session)
       const prior = this.current(session)
-      const idle = () =>
-        check(
-          ![...this.external.values()].some((r) => r.session === session) &&
-            agent.status === 'idle' &&
-            !agent.inbox.nextTurn.length &&
-            !agent.inbox.nextStep.length &&
-            (!prior || !this.service.busy.has(prior.id)),
-          'error.switchLater',
-        )
+      const idle = () => this.ensureIdle(session, agent, prior)
       idle()
       const original = agent.model.current()
       // Keep the very first native choice, including any explicit effort,
@@ -187,6 +231,7 @@ export class SessionBinding {
           : null)
       if (match) check(!this.db.occupied(match.id, session), 'error.inUse')
       this.connecting.set(session, { target, cwd, sid: row?.sid || sid })
+      this.db.changed(session)
       const openedTitles = new Map<string, string>()
       const stopTitleWatch = this.db.onTitle((chatId, title, source) => {
         if (source === 'update') openedTitles.set(chatId, title)
@@ -203,6 +248,7 @@ export class SessionBinding {
       } finally {
         stopTitleWatch()
       }
+      check((this.resetSeq.get(session) ?? 0) === seq, 'error.cancelled')
       idle()
       check(
         this.ctx.agents.get(session) === agent &&
@@ -221,6 +267,120 @@ export class SessionBinding {
     } finally {
       this.connecting.delete(session)
       this.switching.delete(session)
+      this.db.changed(session)
+    }
+  }
+  async reconnect(session: string) {
+    const prior = this.current(session)
+    if (!prior) return
+    check(!this.switching.has(session), 'error.switching')
+    this.switching.add(session)
+    const seq = this.resetSeq.get(session) ?? 0
+    try {
+      const agent = await this.resolve(session)
+      this.ensureIdle(session, agent, prior)
+      const cwd = localRoot(this.ctx, agent)
+      check(cwd === prior.cwd, 'error.cwdChanged')
+      const link = this.service.link(prior.agent, prior.cwd, false)
+      const otherBusy = this.service.db
+        .list(prior.cwd)
+        .some(
+          (c) =>
+            c.agent === prior.agent &&
+            c.id !== prior.id &&
+            this.service.busy.has(c.id),
+        )
+      this.connecting.set(session, {
+        target: prior.agent,
+        cwd: prior.cwd,
+        sid: prior.sid,
+      })
+      this.db.changed(session)
+      if (link && !link.closed) {
+        const restorable = !!link.sc.resume || !!link.caps.loadSession
+        if (restorable && !otherBusy) {
+          link.close(false)
+          await this.service.call('open', {
+            agent: prior.agent,
+            cwd: prior.cwd,
+            id: prior.id,
+          })
+        } else if (link.active.has(prior.sid)) {
+          await link.refreshAuth()
+          link.idle.touch()
+        } else {
+          await this.service.call('open', {
+            agent: prior.agent,
+            cwd: prior.cwd,
+            id: prior.id,
+          })
+        }
+      } else {
+        await this.service.call('open', {
+          agent: prior.agent,
+          cwd: prior.cwd,
+          id: prior.id,
+        })
+      }
+      check((this.resetSeq.get(session) ?? 0) === seq, 'error.cancelled')
+    } finally {
+      this.connecting.delete(session)
+      this.switching.delete(session)
+      this.db.changed(session)
+    }
+  }
+  protected resetSession(session: string, disconnect = false) {
+    this.resetSeq.set(session, (this.resetSeq.get(session) ?? 0) + 1)
+    for (const [requestId, req] of this.external) {
+      if (req.session !== session) continue
+      req.reject(problem('error.cancelled'))
+      this.external.delete(requestId)
+    }
+    const pending = this.connecting.get(session)
+    this.connecting.delete(session)
+    this.switching.delete(session)
+    const live = this.ctx.agents.get(session)
+    if (live) {
+      try {
+        live.cancel?.(problem('error.cancelled'))
+      } catch {}
+      try {
+        live.inbox.clear?.()
+      } catch {}
+    }
+    const prior = this.current(session)
+    if (prior) {
+      this.service.cancel(prior, true)
+      const link = this.service.link(prior.agent, prior.cwd, false)
+      const otherBusy = this.service.db
+        .list(prior.cwd)
+        .some(
+          (c) =>
+            c.agent === prior.agent &&
+            c.id !== prior.id &&
+            this.service.busy.has(c.id),
+        )
+      if (
+        link &&
+        !link.closed &&
+        (disconnect || (!link.info && !otherBusy))
+      ) {
+        link.close()
+      }
+    }
+    if (pending) {
+      const pendingLink = this.service.link(pending.target, pending.cwd, false)
+      const otherBusy = this.service.db
+        .list(pending.cwd)
+        .some(
+          (c) =>
+            c.agent === pending.target &&
+            c.id !== prior?.id &&
+            this.service.busy.has(c.id),
+        )
+      if (pendingLink && !pendingLink.closed && (disconnect || !otherBusy)) {
+        pendingLink.close()
+      }
     }
   }
   async query(row: Chat & { session: string }, text: string) {

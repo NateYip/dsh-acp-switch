@@ -212,6 +212,19 @@ export type VisibleQuestion = Question & {
   sensitiveTarget?: boolean
 }
 export type GatewayMode = 'environment' | 'off' | 'local'
+export type ConnectionState =
+  | 'disconnected'
+  | 'connecting'
+  | 'standby'
+  | 'connected'
+export type BusyReason =
+  | 'switching'
+  | 'cancelling'
+  | 'configuring'
+  | 'turn'
+  | 'dshRunning'
+  | 'queued'
+  | 'external'
 export type Menu = {
   preferences?: Preferences
   agents: AgentSummary[]
@@ -231,6 +244,10 @@ export type Menu = {
   gatewayMode: GatewayMode
   active: boolean
   busy: boolean
+  busyReason?: BusyReason | null
+  queuedCount?: number
+  connectionState?: ConnectionState
+  dshStatus?: string
   notice?: string | null
   noticeKey?: MessageKey
   notices?: LiveNotice[]

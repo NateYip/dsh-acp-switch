@@ -1,3 +1,16 @@
+.acp-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.acp-toolbar-icon.acp-toolbar-icon {
+  color: var(--dsw-alias-label-secondary);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex: none;
+}
 .acp-picker.acp-picker {
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
@@ -298,6 +311,23 @@
   overscroll-behavior: contain;
   font-size: 13px;
 }
+.acp-approval > :not(.acp-approval-root) {
+  box-sizing: border-box;
+  width: calc(
+    100% - var(--dsh-composer-side-clearance, 0px) * 2 -
+      var(--dsh-composer-dock-inset, 8px) * 2
+  );
+  max-width: calc(
+    var(--dsh-composer-card-max-width, var(--dsh-chat-content-width, 100%)) -
+      var(--dsh-composer-dock-inset, 8px) * 2
+  );
+  margin-inline: auto;
+}
+.acp-modal .acp-approval > :not(.acp-approval-root) {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
 .acp-approval .acp-error {
   padding: 6px 10px;
 }
@@ -552,7 +582,12 @@
 }
 .acp-ui .acp-line.acp-tint {
   display: flex;
-  margin: 4px 0;
+  margin-block: 4px;
+}
+.acp-ui .acp-line.acp-status-strip {
+  padding: 6px 10px 6px 12px;
+  border: 1px solid var(--acp-border);
+  border-radius: var(--dsw-radius-md);
 }
 .acp-tasks {
   padding: 4px 10px;
