@@ -151,6 +151,8 @@ function finish() {
   git('push', 'origin', `refs/tags/${tag}`)
   const releases = JSON.parse(gh('release', 'list', '--json', 'tagName'))
   if (!releases.some((release) => release.tagName === tag)) {
+    const file = `${manifest.name}-${version}.tgz`
+    const url = `${plugin.repository.url}/releases/download/${tag}/${file}`
     console.log(
       gh(
         'release',
@@ -158,6 +160,17 @@ function finish() {
         tag,
         '--verify-tag',
         '--generate-notes',
+        '--notes',
+        [
+          `### [预构建安装包 / Prebuilt plugin](${url})`,
+          '',
+          '```sh',
+          `dsh plugin --profile web add ${url}`,
+          '```',
+          '',
+          '安装后重新加载插件或重启 DSH。 / Reload the plugin or restart DSH.',
+          '',
+        ].join('\n'),
         '--title',
         tag,
       ),

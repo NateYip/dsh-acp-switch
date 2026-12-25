@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/NateYip/dsh-acp-switch/compare/v1.4.0...v1.4.1) (2026-12-25)
+
+### Bug Fixes
+
+* **stream:** restore interleaved sse timeline and final native handoff ([f66fe3e](https://github.com/NateYip/dsh-acp-switch/commit/f66fe3e0ada31571ed41744a8d9832749315989d))
+* **ui:** use document base uri for desktop sse stream ([1c1a74f](https://github.com/NateYip/dsh-acp-switch/commit/1c1a74f33ceee1ed7d9cdfa25b727a6c12fe7819))
+
 ## [1.4.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.3.0...v1.4.0) (2026-12-24)
 
 ### Features

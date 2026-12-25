@@ -438,6 +438,35 @@
 .acp-activity summary {
   color: var(--acp-muted);
 }
+.acp-thought-sep {
+  flex: none;
+  width: 2px;
+  height: 2px;
+  margin: 0 8px;
+  border-radius: 1px;
+  background: var(--dsw-alias-label-caption);
+}
+.acp-thought-summary {
+  min-width: 0;
+  overflow: hidden;
+  flex: 1 1 auto;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+.acp-thought-summary-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acp-thought-summary[data-streaming] {
+  mask-image: linear-gradient(to right, black calc(100% - 48px), transparent);
+}
+.acp-thought-summary[data-streaming] .acp-thought-summary-text {
+  overflow: visible;
+  text-overflow: clip;
+}
 .acp-tool-body {
   display: flex;
   flex-direction: column;

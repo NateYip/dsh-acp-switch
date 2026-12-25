@@ -239,3 +239,73 @@ test('child reconnect drains filtered history pages before accepting concurrent 
   assert.deepEqual(reads, [0, 500, 511, 513])
   off()
 })
+
+test('trim frames remove trailing seqs live, update turnVersions and recover after offline trim', async () => {
+  let history = [activity(2), activity(5), activity(8)]
+  const rpc = (async (method: string, params: { after?: number }) => {
+    if (method === 'menu')
+      return {
+        turns: history.length ? [1] : [],
+        turnVersions: history.length ? { 1: history.at(-1)!.seq } : {},
+      }
+    assert.equal(method, 'turn')
+    return history.filter((e) => e.seq > params.after!)
+  }) as Rpc
+  const ctx = {
+    sessions: { list: { getSnapshot: () => ({ byId: {} }) } },
+  } as UiContext
+  const bus = channel(ctx, 'a', rpc)
+  let received: number[] = []
+  const off = followActivity(
+    bus,
+    { turn: 1 },
+    (page) => {
+      received = [...received, ...page.map((e) => e.seq)]
+    },
+    () => {},
+    {
+      trim: (seqs) => {
+        const removed = new Set(seqs)
+        received = received.filter((seq) => !removed.has(seq))
+      },
+      replace: (page) => {
+        received = page.map((e) => e.seq)
+      },
+    },
+  )
+  await tick()
+  assert.deepEqual(received, [2, 5, 8])
+
+  // Partial live trim removes trailing seq 8 and updates turnVersions to 5.
+  history = [activity(2), activity(5)]
+  bus.receiveFrame({
+    type: 'trim',
+    session: 'a',
+    turn: 1,
+    seqs: [8],
+    latest: 5,
+  })
+  assert.deepEqual(received, [2, 5])
+  assert.equal(bus.get().turnVersions?.[1], 5)
+
+  // Offline trim while disconnected: reconnect sees latest (2) < after (5) and replaces.
+  history = [activity(2)]
+  bus.receiveFrame({ type: 'ready', streamId: randomUUID() })
+  await tick()
+  await tick()
+  assert.deepEqual(received, [2])
+  assert.equal(bus.get().turnVersions?.[1], 2)
+
+  // Full live trim clears turnVersions entry.
+  history = []
+  bus.receiveFrame({
+    type: 'trim',
+    session: 'a',
+    turn: 1,
+    seqs: [2],
+    latest: undefined,
+  })
+  assert.deepEqual(received, [])
+  assert.equal(bus.get().turnVersions?.[1], undefined)
+  off()
+})

@@ -31,11 +31,15 @@ import {
   IconApiOutlineRegular as ExecuteIcon,
   IconBrowseOutlineRegular as ReadIcon,
   IconChevronDownOutlineRegular as Down,
-  IconCodeOutlineRegular as ThinkIcon,
+  IconCodeOutlineRegular as FallbackThinkIcon,
   IconEditOutlineRegular as EditIcon,
+  IconGlobeOutlineRegular as NativeFetchIcon,
   IconSearchOutlineRegular as SearchIcon,
   IconSparkleRegular as DefaultToolIcon,
+  IconThinkOutlineRegular as NativeThinkIcon,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+const ThinkIcon = NativeThinkIcon ?? FallbackThinkIcon
+const FetchIcon = NativeFetchIcon ?? SearchIcon
 const labels = () => ({
   code: { copyLabel: t('message.copy'), copiedLabel: t('message.copied') },
   footnotes: t('message.footnotes'),
@@ -153,8 +157,9 @@ function toolIcon(kind?: string | null) {
     case 'move':
       return <EditIcon size={14} />
     case 'search':
-    case 'fetch':
       return <SearchIcon size={14} />
+    case 'fetch':
+      return <FetchIcon size={14} />
     case 'execute':
       return <ExecuteIcon size={14} />
     case 'think':
@@ -162,6 +167,37 @@ function toolIcon(kind?: string | null) {
     default:
       return <DefaultToolIcon size={14} />
   }
+}
+
+function thoughtSummary(blocks: Part[], live: boolean): string {
+  const raw = blocks
+    .filter((b): b is Extract<Part, { type: 'text' }> => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n')
+    .trim()
+  if (!raw) return ''
+  let line = ''
+  if (live) {
+    let paragraphStart = 0
+    const separator = /\r?\n(?:[\t ]*\r?\n)+/g
+    while (true) {
+      const next = separator.exec(raw)
+      const end =
+        next === null ? raw.length : next.index + next[0].indexOf('\n')
+      const nl = raw.indexOf('\n', paragraphStart)
+      if (nl !== -1 && nl <= end) {
+        const candidate = raw.slice(paragraphStart, nl).trim()
+        if (candidate) line = candidate
+      }
+      if (next === null) break
+      paragraphStart = next.index + next[0].length
+    }
+  }
+  if (!line) {
+    const nl = raw.indexOf('\n')
+    line = (nl === -1 ? raw : raw.slice(0, nl)).trim()
+  }
+  return line.replaceAll('**', '')
 }
 
 function hasPayload(value: unknown): boolean {
@@ -180,6 +216,7 @@ function Thought({
   live: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
+  const summary = useMemo(() => thoughtSummary(blocks, live), [blocks, live])
   return (
     <DisclosureRow
       className="acp-thought"
@@ -192,6 +229,19 @@ function Thought({
       expandOnRowClick
       previewChevron={blocks.length > 0}
       keepContentWhenOpen
+      collapsedContent={
+        !expanded && summary ? (
+          <>
+            <span className="acp-thought-sep" aria-hidden="true" />
+            <span
+              className="acp-thought-summary"
+              data-streaming={live || undefined}
+            >
+              <span className="acp-thought-summary-text">{summary}</span>
+            </span>
+          </>
+        ) : undefined
+      }
     >
       <div className="acp-tool-body">
         {blocks.map((b, i) => (

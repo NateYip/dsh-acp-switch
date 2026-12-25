@@ -87,9 +87,10 @@ export function channel(
   // shared query caches, and cancel stale reads when the selection changes.
   const client = new QueryClient()
   const key = ['acp-menu', session]
-  // Keep a first activity that arrives after the host took a menu snapshot
+  // Keep activity/trim changes that arrive after the host took a menu snapshot
   // but before that snapshot reached this page.
   const newTurns = new Map<number, number>()
+  const trimmedTurns = new Map<number, number | undefined>()
   type Snapshot = (Menu & { streamId?: string }) | Results['settings']
   const observer = new QueryObserver<Snapshot>(client, {
     queryKey: key,
@@ -101,6 +102,7 @@ export function channel(
       if (global) return rpc('settings', {}, signal)
       const id = streamId
       newTurns.clear()
+      trimmedTurns.clear()
       const menu = await rpc(
         'menu',
         {
@@ -118,6 +120,15 @@ export function channel(
         if (menu.turnVersions[turn]) continue
         menu.turnVersions[turn] = seq
         menu.turns.push(turn)
+      }
+      for (const [turn, latest] of trimmedTurns) {
+        if (latest === undefined) {
+          delete menu.turnVersions[turn]
+          menu.turns = menu.turns.filter((item) => item !== turn)
+        } else {
+          menu.turnVersions[turn] = latest
+          if (!menu.turns.includes(turn)) menu.turns.push(turn)
+        }
       }
       return { ...menu, streamId: id }
     },
@@ -319,8 +330,10 @@ export function channel(
         frame.turn !== undefined &&
         !state.turnVersions?.[frame.turn]
       ) {
-        if (observer.getCurrentResult().isFetching)
+        if (observer.getCurrentResult().isFetching) {
+          trimmedTurns.delete(frame.turn)
           newTurns.set(frame.turn, frame.event.seq)
+        }
         update({
           turns: [...(state.turns ?? []), frame.turn],
           turnVersions: {
@@ -328,6 +341,29 @@ export function channel(
             [frame.turn]: frame.event.seq,
           },
         })
+      } else if (frame.type === 'trim') {
+        if (observer.getCurrentResult().isFetching) {
+          if (frame.latest === undefined) newTurns.delete(frame.turn)
+          else newTurns.set(frame.turn, frame.latest)
+          trimmedTurns.set(frame.turn, frame.latest)
+        }
+        const versions = { ...state.turnVersions }
+        if (frame.latest === undefined) {
+          if (versions[frame.turn] !== undefined) {
+            delete versions[frame.turn]
+            update({
+              turns: (state.turns ?? []).filter((item) => item !== frame.turn),
+              turnVersions: versions,
+            })
+          }
+        } else if (versions[frame.turn] !== frame.latest) {
+          versions[frame.turn] = frame.latest
+          const turns = state.turns ?? []
+          update({
+            turns: turns.includes(frame.turn) ? turns : [...turns, frame.turn],
+            turnVersions: versions,
+          })
+        }
       }
     },
     show,

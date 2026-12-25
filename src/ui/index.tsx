@@ -98,15 +98,10 @@ export function apply(ctx: UiContext) {
   let streamId: string | undefined
   let streamClosed = false
   ctx.effect(() => {
-    const transport = (
-      window as Window & {
-        __DSH_TRANSPORT__?: { streamBaseUrl?: string }
-      }
-    ).__DSH_TRANSPORT__
-    const url = new URL(
-      'api/acp-switch/stream',
-      transport?.streamBaseUrl ?? document.baseURI,
-    )
+    // HTTP/SSE routes must use document.baseURI so DSH Desktop proxies them
+    // through dsh-app:// with its host cookie; __DSH_TRANSPORT__.streamBaseUrl
+    // only carries WebSocket authentication.
+    const url = new URL('api/acp-switch/stream', document.baseURI)
     function connect() {
       const source = new EventSource(url, { withCredentials: true })
       source.onmessage = ({ data }) => {

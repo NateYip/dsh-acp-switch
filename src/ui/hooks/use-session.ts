@@ -36,6 +36,13 @@ export function useTurnEvents(bus: Channel, number: number) {
       { turn: number },
       (page) => setEvents((items) => [...items, ...page]),
       () => {},
+      {
+        trim: (seqs) => {
+          const removed = new Set(seqs)
+          setEvents((items) => items.filter((item) => !removed.has(item.seq)))
+        },
+        replace: (page) => setEvents(page),
+      },
     )
   }, [bus, number, present])
   return present ? events : []
