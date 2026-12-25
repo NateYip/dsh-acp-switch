@@ -4,6 +4,7 @@ import type { Payload } from '../shared/contracts.js'
 import { Suggestions } from '../infrastructure/discovery.js'
 import type { Service } from '../core/service.js'
 import type { Host, Step, StreamOptions } from './dsh.js'
+import { defaults } from '../shared/preferences.js'
 import { Adapter, streamStep } from './stream-adapter.js'
 import { SessionBinding, localRoot, provider } from './session-binding.js'
 import { References } from './references.js'
@@ -17,6 +18,7 @@ import {
 export class NativeBridge extends SessionBinding {
   readonly references = new References()
   readonly suggestions: Suggestions
+  readonly syncSwitchContext: () => boolean
   private steps = new Map<string, Step>()
   private streaming = new Map<string, number>()
   // The native stream has no client translator. Use its composer's last locale.
@@ -46,8 +48,13 @@ export class NativeBridge extends SessionBinding {
     }
     return false
   }
-  constructor(ctx: Host, service: Service) {
+  constructor(
+    ctx: Host,
+    service: Service,
+    syncSwitchContext: () => boolean = () => defaults.syncSwitchContext,
+  ) {
     super(ctx, service)
+    this.syncSwitchContext = syncSwitchContext
     this.suggestions = new Suggestions(service.db)
     ctx.llm.registerAdapter([provider], new Adapter(this))
     ctx.on(
@@ -380,7 +387,7 @@ export class NativeBridge extends SessionBinding {
     this.streaming.set(session, step.turn)
     this.db.changed(session)
     try {
-      yield* streamStep(this, session, step)
+      yield* streamStep(this, session, step, options.messages)
     } catch (e) {
       if (e instanceof AcpError)
         e.message = formatMessage(e.key, e.params, this.locale(session))

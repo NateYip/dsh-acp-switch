@@ -13,6 +13,7 @@ import type {
   Event,
   StoredEvent,
   LiveFrame,
+  HandoffMark,
 } from '../../shared/events.js'
 
 // The same plan, compaction or delegated conversation can continue after a
@@ -101,6 +102,7 @@ export class Storage extends AgentStore {
  CREATE TABLE IF NOT EXISTS turn_events(session TEXT,turn INTEGER,seq INTEGER PRIMARY KEY REFERENCES events(seq) ON DELETE CASCADE);
  CREATE INDEX IF NOT EXISTS turn_data ON turn_events(session,turn);
  CREATE TABLE IF NOT EXISTS timeline(chat TEXT,entity TEXT,seq INTEGER REFERENCES turn_events(seq) ON DELETE CASCADE,PRIMARY KEY(chat,entity));
+ CREATE TABLE IF NOT EXISTS handoff(session TEXT,chat TEXT REFERENCES chats(id) ON DELETE CASCADE,data TEXT,PRIMARY KEY(session,chat));
  `)
   }
   close() {
@@ -271,6 +273,7 @@ export class Storage extends AgentStore {
   remove(id: string) {
     this.transaction(() => {
       for (const [table, col] of [
+        ['handoff', 'chat'],
         ['replay', 'chat'],
         ['events', 'chat'],
         ['drafts', 'id'],
@@ -306,6 +309,24 @@ export class Storage extends AgentStore {
     return this.prepare(
       'SELECT chat FROM bindings WHERE session=? AND agent=? AND cwd=?',
     ).get(session, agent, cwd)?.chat as string | undefined
+  }
+  handoff(session: string, chat: string): HandoffMark | null {
+    const row = this.prepare(
+      'SELECT data FROM handoff WHERE session=? AND chat=?',
+    ).get(session, chat) as { data: string } | undefined
+    if (!row?.data) return null
+    try {
+      const parsed = JSON.parse(row.data) as HandoffMark
+      if (!parsed || !Array.isArray(parsed.tail)) return null
+      return parsed
+    } catch {
+      return null
+    }
+  }
+  setHandoff(session: string, chat: string, mark: HandoffMark) {
+    this.prepare(
+      'INSERT OR REPLACE INTO handoff(session,chat,data) VALUES(?,?,?)',
+    ).run(session, chat, JSON.stringify(mark))
   }
   occupied(id: string, session: string) {
     return !!this.prepare(

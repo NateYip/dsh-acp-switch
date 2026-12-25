@@ -112,6 +112,16 @@ export type ExternalRequest = PromiseWithResolvers<Answer> & {
   requestId: string
   accepted?: boolean
 }
+export type HistoryContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image' | 'file'; attachment?: { name?: string } }
+  | { type: 'tool-call'; name?: string }
+  | { type: string; [key: string]: unknown }
+export type HistoryMessage = {
+  role?: string
+  source?: { kind?: string; provider?: string; model?: string }
+  content?: string | readonly HistoryContentBlock[]
+}
 export type Step = {
   row: Binding
   turn: number
@@ -119,7 +129,11 @@ export type Step = {
   signal: AbortSignal
   request?: ExternalRequest
 }
-export type StreamOptions = { sessionId: string; purpose?: string }
+export type StreamOptions = {
+  sessionId: string
+  purpose?: string
+  messages?: readonly HistoryMessage[]
+}
 export type Block = { type: 'text' | 'reasoning'; text: string }
 export type StreamEvent =
   | { type: 'block-start'; index: number; blockType: Block['type'] }

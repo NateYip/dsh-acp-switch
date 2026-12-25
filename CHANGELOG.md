@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.5.0...v1.6.0) (2026-12-25)
+
+### Features
+
+* **session:** sync missed conversation context when switching agents ([1fd3f9d](https://github.com/NateYip/dsh-acp-switch/commit/1fd3f9debd72c46c5c083aaf918346d01cab7614))
+
 ## [1.5.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.4.1...v1.5.0) (2026-12-25)
 
 ### Features

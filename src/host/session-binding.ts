@@ -258,6 +258,13 @@ export class SessionBinding {
       check(!this.db.occupied(chosen.id, session), 'error.occupied')
       this.route(agent, chosen)
       this.db.bind(session, chosen, previous)
+      if (fresh || ((sid || chat) && !this.db.handoff(session, chosen.id))) {
+        this.db.setHandoff(session, chosen.id, {
+          tail: [],
+          count: 0,
+          skipInitial: true,
+        })
+      }
       const syncedTitle =
         openedTitles.get(chosen.id) ?? (sid || chat ? chosen.title : null)
       if (syncedTitle?.trim()) {
