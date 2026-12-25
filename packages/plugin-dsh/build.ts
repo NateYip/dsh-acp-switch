@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { copyFile } from 'node:fs/promises'
 import pkg from './package.json' with { type: 'json' }
 await build({
   entryPoints: ['src/host/index.ts'],
@@ -9,6 +10,10 @@ await build({
   outfile: 'dist/index.js',
   external: Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies }),
 })
+await copyFile(
+  new URL(import.meta.resolve('@acp-switch/core/relay')),
+  'dist/relay.js',
+)
 await build({
   entryPoints: ['src/ui/index.tsx'],
   bundle: true,

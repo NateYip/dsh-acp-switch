@@ -38,6 +38,9 @@ type Tool = Extract<
 
 // OpenCode exposes the MCP name in title only, with a single server separator.
 const historyTool = /(?:^|__|^acp-history_)acp_history_(?:list|search|read)$/
+export function isHistoryTool(name: string) {
+  return historyTool.test(name)
+}
 
 /** Project only displayable ACP activity (including messages before tool calls).
  * The live client and a host replaying persisted updates use the same projection.
@@ -58,6 +61,10 @@ export function activityRecorder(
     message = undefined
   }
   return {
+    append(entry: Entry) {
+      flush()
+      entries.push(entry)
+    },
     record(update: SessionUpdate) {
       switch (update.sessionUpdate) {
         case 'agent_message_chunk':
@@ -69,14 +76,14 @@ export function activityRecorder(
         case 'tool_call':
         case 'tool_call_update': {
           flush()
-          const { toolCallId, title, status } = update
-          if (historyTool.test(update.name ?? title ?? ''))
+          const { toolCallId, name, title, status } = update
+          if (isHistoryTool(name ?? '') || isHistoryTool(title ?? ''))
             lookups.add(toolCallId)
           if (lookups.has(toolCallId)) break
           const detail = share?.(update)
           entries.push({
             speaker: `Tool (${instance})`,
-            text: JSON.stringify({ toolCallId, title, status }),
+            text: JSON.stringify({ toolCallId, name, title, status }),
             ...(detail !== undefined ? { detail } : {}),
           })
           break

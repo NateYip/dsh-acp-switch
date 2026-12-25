@@ -4,6 +4,7 @@ import { prepare } from './content.js'
 import type { Chat, Input, Publish, Answer, Event } from '../shared/events.js'
 import type { Storage } from '../infrastructure/storage/index.js'
 import type { Link } from '../infrastructure/acp/link.js'
+import type { HistoryGrant } from '../infrastructure/acp/session-history.js'
 interface Turn {
   requestId?: string
   publish?: Publish
@@ -29,7 +30,7 @@ export class TurnManager {
     timeout = 300000,
     publish?: Publish,
     requestId: string = randomUUID(),
-    contextPrefix?: string,
+    context?: string | HistoryGrant,
   ): Promise<Answer> {
     check(!this.busy.has(id), 'error.busySession')
     const row = this.db.get(id)
@@ -97,6 +98,8 @@ export class TurnManager {
         arm()
         check(!turn.cancelled, 'error.cancelled')
         const s = l.sessions.get(row.sid)!
+        if (context && typeof context !== 'string')
+          check(context.authorized(), 'error.bindingChanged')
         this.db.append(id, { ...event, gateway, requestId })
         if (!gateway) this.db.draft(id, { text: '', refs: [] })
         // Older databases stored the Chinese placeholder instead of null.
@@ -113,10 +116,18 @@ export class TurnManager {
         s.publish = publish
         s.onActivity = arm
         turn.started = true
-        const blocks = contextPrefix
-          ? [{ type: 'text' as const, text: contextPrefix }, ...prompt]
-          : prompt
         try {
+          // A reconnect may have replaced the MCP endpoint. Only use a
+          // reference after the actual target has discovered its read tool.
+          let prefix: string | undefined
+          if (typeof context === 'string') prefix = context
+          else if (context) {
+            const revision = s.history?.begin(context)
+            prefix = context.render(revision)
+          }
+          const blocks = prefix
+            ? [{ type: 'text' as const, text: prefix }, ...prompt]
+            : prompt
           const result = await l.request(
             'session/prompt',
             { sessionId: row.sid, prompt: blocks },
@@ -133,6 +144,7 @@ export class TurnManager {
             stopReason: result.stopReason,
           }
         } finally {
+          s.history?.end()
           clearTimeout(turn.grace)
           delete s.collect
           delete s.publish
@@ -195,6 +207,7 @@ export class TurnManager {
     t.cancelled = true
     const l = t.link
     if (l) {
+      if (t.started) l.sessions.get(row.sid)?.history?.end()
       l.questions.cancel(row.sid)
       l.tools.close(row.sid)
     }
@@ -223,8 +236,6 @@ export class TurnManager {
     if (!l) return
     t.grace = setTimeout(isolate, t.timeout ? 1000 : 4000)
     t.grace.unref()
-    l.conn.agent
-      .notify('session/cancel', { sessionId: row.sid })
-      .catch(isolate)
+    l.conn.agent.notify('session/cancel', { sessionId: row.sid }).catch(isolate)
   }
 }

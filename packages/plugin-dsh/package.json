@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@acp-switch/core": "workspace:*",
+    "@modelcontextprotocol/client": "2.6.0",
     "@tanstack/query-core": "^5.108.9",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^22.20.8",

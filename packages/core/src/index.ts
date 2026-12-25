@@ -54,6 +54,18 @@ export function formatHandoff(entries: readonly Entry[]): string | undefined {
   ].join('\n')
 }
 
+/** Use the same reference policy for a journal or a host-projected timeline. */
+export function projectEntry(
+  { speaker, text, detail }: Entry,
+  id: number,
+  historyRevision = 0,
+): Entry {
+  if (detail === undefined) return { speaker, text }
+  const content =
+    id <= historyRevision ? `[acp_history_read id=${id} field=detail]` : detail
+  return { speaker, text: `${text}\n${content}` }
+}
+
 export interface HistorySource {
   revision(): number
   read(after: number, limit: number): readonly Entry[]
@@ -227,14 +239,7 @@ export class Conversation {
       const historyRevision = options.historyRevision?.(this.journal)
       const { revision, entries } = this.journal.since(target)
       const prefix = this.render(
-        entries.map(({ speaker, text, detail, seq: id }) => {
-          if (detail === undefined) return { speaker, text }
-          const content =
-            id <= (historyRevision ?? 0)
-              ? `[acp_history_read id=${id} field=detail]`
-              : detail
-          return { speaker, text: `${text}\n${content}` }
-        }),
+        entries.map((entry) => projectEntry(entry, entry.seq, historyRevision)),
       )
       if (entries.length && !prefix) throw new Error('Missing handoff content')
       if (prefix) options.beforeSend?.(prefix)

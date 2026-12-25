@@ -1,5 +1,6 @@
 import { Link } from '../infrastructure/acp/link.js'
 import type { TerminalProvider } from '../infrastructure/acp/terminal-login.js'
+import type { HistoryFactory } from '../infrastructure/acp/session-history.js'
 import type { Storage } from '../infrastructure/storage/index.js'
 import type { TurnManager } from './turn-manager.js'
 import type { Call } from '../shared/contracts.js'
@@ -12,6 +13,7 @@ export class AgentService {
   constructor(
     private db: Storage,
     private terminals?: TerminalProvider,
+    private history?: HistoryFactory,
   ) {}
   setIdleReleaseMinutes(minutes: number) {
     if (minutes === this.idleReleaseMinutes) return
@@ -36,6 +38,7 @@ export class AgentService {
           if (this.links.get(key) === l) this.links.delete(key)
         },
         this.terminals,
+        this.history,
       )
       l.idle.setMinutes(this.idleReleaseMinutes)
       this.links.set(key, l)

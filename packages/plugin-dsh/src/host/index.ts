@@ -16,6 +16,8 @@ import { Service } from '../core/service.js'
 import { gateway } from '../infrastructure/gateway.js'
 
 import { NativeBridge } from './bridge.js'
+import { historyTools } from './history-tools.js'
+import { openSessionHistory } from '../infrastructure/acp/session-history.js'
 export { Config }
 export const inject = [
   'connection',
@@ -27,18 +29,22 @@ export const inject = [
 ]
 export function apply(ctx: Host & PreferenceContext, config = Config({})) {
   const preferences = createPreferences(ctx, config)
+  const sync = () => preferences.get().syncSwitchContext
   const service = new Service(
     join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'acp-switch'),
     ctx.get?.('subprocess'),
+    async () => (sync() ? openSessionHistory() : undefined),
   )
   service.setIdleReleaseMinutes(preferences.get().idleReleaseMinutes)
   const bridge = new NativeBridge(
     ctx,
     service,
-    () => preferences.get().syncSwitchContext,
+    sync,
+    () => preferences.get().shareToolDetails,
   )
   ctx.inject(['tools'], (scope) => {
     scope.tools.register(bridge.suggestions.tool())
+    for (const tool of historyTools(bridge)) scope.tools.register(tool)
   })
   let server: Server | null | undefined, token: string | undefined
   const configured =

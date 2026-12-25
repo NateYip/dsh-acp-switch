@@ -3,6 +3,7 @@ import type { Payload, RpcResult } from '../shared/contracts.js'
 import type { Selection } from '../shared/model-options.js'
 import type { Suggestions } from '../infrastructure/discovery.js'
 import type { Adapter } from './stream-adapter.js'
+import type { historyTools } from './history-tools.js'
 
 // Minimal surface shared by DSH 0.3 and 0.4. The plugin is loaded by
 // Cordis, so none of the desktop application's modules are imported at runtime.
@@ -14,7 +15,11 @@ export type SignalHandler = (
 ) => Promise<RpcResult<unknown>>
 export interface Agent {
   id: string
-  session: { header?: { origin?: string }; sessionId?: string }
+  session: {
+    header?: { origin?: string }
+    sessionId?: string
+    deriveMessages?(): readonly HistoryMessage[]
+  }
   status: string
   inbox: { nextTurn: unknown[]; nextStep: unknown[]; clear?(): void }
   cancel?(cause?: unknown, options?: { keepInbox?: boolean }): void
@@ -86,7 +91,13 @@ export interface Host {
   ): OptionalServices[K] | undefined
   inject(names: ['tools'], apply: (scope: Pick<Host, 'tools'>) => void): void
   llm: { registerAdapter(providers: string[], adapter: Adapter): void }
-  tools: { register(tool: ReturnType<Suggestions['tool']>): void }
+  tools: {
+    register(
+      tool:
+        | ReturnType<Suggestions['tool']>
+        | ReturnType<typeof historyTools>[number],
+    ): void
+  }
   on<K extends keyof Hooks>(
     event: K,
     fn: (arg: Hooks[K], next: () => Promise<{ kind: string }>) => unknown,

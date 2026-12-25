@@ -349,6 +349,14 @@ export class Storage extends AgentStore {
       for (const seq of seqs) link.run(input, speaker, session, seq)
     })
   }
+  handoffVersion(session: string, cwd: string) {
+    const row = this.prepare(
+      `SELECT count(*) AS n, max(a.seq) AS latest FROM handoff_activity a
+       JOIN events e ON e.seq=a.seq JOIN chats c ON c.id=e.chat
+       WHERE a.session=? AND c.cwd=?`,
+    ).get(session, cwd)!
+    return `${row.n}:${row.latest}`
+  }
   *handoffActivity(session: string, input: string, cwd: string) {
     const rows = this.prepare(
       `SELECT a.speaker,e.data FROM handoff_activity a

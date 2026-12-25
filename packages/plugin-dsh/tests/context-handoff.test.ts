@@ -207,12 +207,25 @@ test('long history preserves exact text, tool identity and status without duplic
 test('streamStep prepends standard ACP text handoff without polluting stored user events and advances SQLite watermark only on delivery', async (t) => {
   const { s, row } = await fixture(t)
   let syncEnabled = true
+  const session = 'dsh-session-handoff'
+  const owner = {
+    id: session,
+    session: {},
+    status: 'idle',
+    inbox: { nextTurn: [], nextStep: [] },
+    model: { current: () => undefined, select() {} },
+  }
+  s.db.bind(session, row, null)
   const bridge = new NativeBridge(
-    fakeHost({ llm: { registerAdapter() {} }, on() {} }),
+    fakeHost({
+      llm: { registerAdapter() {} },
+      on() {},
+      agents: new Map([[session, owner]]),
+      workingDirectory: { host: () => null, get: () => row.cwd },
+    }),
     s,
     () => syncEnabled,
   )
-  const session = 'dsh-session-handoff'
   const binding: Binding = { ...row, session, previous: null }
   const ownModel = 'ACP · ' + s.db.agent(row.agent).name
 
@@ -228,9 +241,13 @@ test('streamStep prepends standard ACP text handoff without polluting stored use
       timeout?: number,
       publish?: Publish,
       requestId?: string,
-      contextPrefix?: string,
+      contextPrefix?: Parameters<typeof s.prompt>[6],
     ): Promise<Answer> => {
-      receivedPrefixes.push(contextPrefix)
+      receivedPrefixes.push(
+        typeof contextPrefix === 'string'
+          ? contextPrefix
+          : contextPrefix?.render(),
+      )
       return origPrompt(
         id,
         input,

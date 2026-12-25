@@ -213,10 +213,7 @@ export type VisibleQuestion = Question & {
 }
 export type GatewayMode = 'environment' | 'off' | 'local'
 export type ConnectionState =
-  | 'disconnected'
-  | 'connecting'
-  | 'standby'
-  | 'connected'
+  'disconnected' | 'connecting' | 'standby' | 'connected'
 export type BusyReason =
   | 'switching'
   | 'cancelling'
@@ -274,4 +271,6 @@ export type HandoffMark = {
   count: number
   turn?: number
   skipInitial?: boolean
+  /** First authorized input after an explicit new/load/resume. */
+  startInput?: string | null
 }

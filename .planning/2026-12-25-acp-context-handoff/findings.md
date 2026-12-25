@@ -45,3 +45,10 @@
 - 迟到事件可能在另一轮投递期间写入。提交位置应以发送前的快照为准，原目标自己的记录用来源字段排除。否则按提交时日志长度推进，会漏交迟到事件。分支回退使用新范围并停用旧范围，避免稳定引用指向新内容。
 - OpenCode 1.19.6 会额外发送不含工具的标题请求，验收要核对主请求和对应的工具回执。它的回查工具通过 `title=acp-history_acp_history_read` 上报，`name` 为空。先前过滤漏掉了三轮的 9 条工具事件；补充标题匹配后验证为 0 条递归记录。
 - 本机 Cursor Agent 2026.08.11-e8db854 和 npx 缓存的 CodeBuddy Code 2.191.3 通过 `initialize`，均报告 `loadSession: true`；隔离 HOME 下 `session/new` 返回 `-32000 Authentication required`。这不能推断日常登录状态，也未证明其 MCP 工具可用。Kimi 本机解释器失效，临时 Python 下载证书校验失败，改用已安装的 Python 3.14；kimi-cli 1.52 只显示迁移提示，1.51.0 的隔离 `session/new` 要求认证。以上均未继续登录或发模型请求。
+
+## P5 宿主历史源
+
+- DSH 0.4.0-alpha.1 的 [Session 接口](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/core/session/src/session.ts#L203-L222) 指定 `deriveMessages()` 是应用当前消息投影及压缩替换后的表面。直接扫描 `readEvents()` 会包含被替换的记录。以宿主可见消息为边界，用输入 ID、会话和 cwd 关联 SQLite 活动；不用裸回放序号补齐缺失记录。
+- 保留自动同步开关，可能包含敏感信息的输出和 Diff 必须额外显式授权。原生工具按本次调用的主 Agent 绑定，ACP 工具按本次 `session/new|load|resume` 独立创建，不能将一份授权复用于共享进程的其他会话。
+- ACP 工具的生命周期分两层：连接绑定到真实 session，授权只活到 `session/prompt` 结束或取消。相同连接可切回并推进快照。若可见时间线已被重写，不把旧编号指向新内容；该连接只内联当前获准的缺失内容，重连后再使用新的工具实例。新建及第一次手动恢复用首条输入 ID 限制后续回查；找不到该边界时不扩大授权。
+- 插件打包需同时包含 `dist/relay.js`。在临时项目按真实依赖安装根包，通过模拟 DSH 的 `agent/pre-step` 和模型适配器驱动独立 ACP 进程，核对它实际从 MCP 读到了 `BUILD_FAILED`。这验证了打包路径和协议链路，不等同于在桌面 DSH 和已登录的厂商 CLI 上跑过。

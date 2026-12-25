@@ -19,6 +19,9 @@ export const Config = Schema.object({
   syncSwitchContext: Schema.boolean()
     .default(defaults.syncSwitchContext)
     .volatile(),
+  shareToolDetails: Schema.boolean()
+    .default(defaults.shareToolDetails)
+    .volatile(),
   idleReleaseMinutes: Schema.number()
     .step(1)
     .min(0)
@@ -57,6 +60,7 @@ function snapshot(config: ReturnType<typeof Config>): Preferences {
     showChildren: config.showChildren.get(),
     showUsage: config.showUsage.get(),
     syncSwitchContext: config.syncSwitchContext.get(),
+    shareToolDetails: config.shareToolDetails.get(),
     idleReleaseMinutes: config.idleReleaseMinutes.get(),
     gatewayPort: config.gatewayPort.get(),
   }

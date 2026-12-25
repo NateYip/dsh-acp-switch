@@ -165,6 +165,9 @@ importers:
       '@acp-switch/core':
         specifier: workspace:*
         version: link:../core
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
       '@tanstack/query-core':
         specifier: ^5.108.9
         version: 5.108.9

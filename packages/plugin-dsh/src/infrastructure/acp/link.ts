@@ -1,5 +1,6 @@
 import type * as acp from '@agentclientprotocol/sdk'
 import type { ChildProcess } from 'node:child_process'
+import type { HistoryFactory, SessionHistory } from './session-history.js'
 import type { Storage } from '../storage/index.js'
 import type { Agent } from '../../shared/schemas.js'
 import type {
@@ -15,6 +16,7 @@ import type { Payload } from '../../shared/contracts.js'
 import pkg from '../../../../../package.json' with { type: 'json' }
 
 type LiveSession = ActiveConfig & {
+  history?: SessionHistory
   publish?: Publish
   onActivity?: () => void
   promptId?: acp.JsonRpcId
@@ -136,6 +138,7 @@ export class Link {
     readonly cwd: string,
     private onClose: () => void,
     private terminals?: TerminalProvider,
+    private openHistory?: HistoryFactory,
   ) {
     this.ready = this.idle
       .run(() => this.start())
@@ -685,6 +688,29 @@ exec /bin/sh "$@"
     if (sid) this.checkRoot(sid)
     if (sid && this.active.has(sid)) return this.db.get(this.active.get(sid)!)
     const options = this.options()
+    let history = options.mcpServers.some(
+      (server) => server.name === 'acp-history',
+    )
+      ? undefined
+      : await this.openHistory?.().catch(() => undefined)
+    try {
+      check(!this.closed, 'error.closed')
+      if (sid && this.active.has(sid)) return this.db.get(this.active.get(sid)!)
+      if (history) options.mcpServers = [...options.mcpServers, history.server]
+      const opened = await this.startSession(row, mode, sid, options, history)
+      history = undefined // the live session now owns the bridge
+      return opened
+    } finally {
+      await history?.close().catch(() => {})
+    }
+  }
+  private async startSession(
+    row: Chat | null | undefined,
+    mode: 'auto' | 'resume' | 'load',
+    sid: string | undefined,
+    options: ReturnType<Link['options']>,
+    history?: SessionHistory,
+  ) {
     let result: Pick<Config, 'configOptions' | 'modes'>
     let availableCommands: acp.AvailableCommand[] | undefined
     let notices: LiveNotice[] = []
@@ -752,8 +778,16 @@ exec /bin/sh "$@"
         }
       }
     }
+    check(!this.closed, 'error.closed')
+    check(!this.active.has(row.sid), 'error.inUse')
+    history?.bind({
+      instance: this.agent.id,
+      sessionId: row.sid,
+      generation: row.id,
+    })
     this.active.set(row.sid, row.id)
     this.sessions.set(row.sid, {
+      history,
       notices,
       revision: randomUUID(),
       availableCommands: availableCommands ?? [],
@@ -800,6 +834,10 @@ exec /bin/sh "$@"
     this.questions.cancel(sid)
     this.tools.close(sid)
     this.active.delete(sid)
+    void this.sessions
+      .get(sid)
+      ?.history?.close()
+      .catch(() => {})
     this.sessions.delete(sid)
     this.idle.touch()
     this.db.changed()
@@ -807,6 +845,8 @@ exec /bin/sh "$@"
   close(notify = true) {
     if (this.closed) return
     this.closed = true
+    for (const state of this.sessions.values())
+      void state.history?.close().catch(() => {})
     this.idle.setMinutes(0)
     this.login?.close()
     this.login = undefined

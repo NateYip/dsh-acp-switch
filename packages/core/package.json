@@ -13,6 +13,7 @@
     "./bridge": "./dist/bridge.js",
     "./history": "./dist/history.js",
     "./mcp": "./dist/mcp.js",
+    "./relay": "./dist/relay.js",
     "./sqlite": "./dist/sqlite.js"
   },
   "scripts": {

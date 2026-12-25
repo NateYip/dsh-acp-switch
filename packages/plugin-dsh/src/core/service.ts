@@ -12,6 +12,7 @@ import {
 } from '../shared/contracts.js'
 import type { GatewayMode } from '../shared/events.js'
 import type { TerminalProvider } from '../infrastructure/acp/terminal-login.js'
+import type { HistoryFactory } from '../infrastructure/acp/session-history.js'
 import {
   problem,
   check,
@@ -48,9 +49,13 @@ export class Service {
     return status.key ? formatMessage(status.key, status) : status.text
   }
   gatewayMode: GatewayMode = 'off'
-  constructor(dir: string, terminals?: TerminalProvider) {
+  constructor(
+    dir: string,
+    terminals?: TerminalProvider,
+    history?: HistoryFactory,
+  ) {
     this.db = new Storage(dir)
-    this.agents = new AgentService(this.db, terminals)
+    this.agents = new AgentService(this.db, terminals, history)
     this.link = this.agents.link.bind(this.agents)
     this.turns = new TurnManager(this.db, this.link)
     this.sessions = new SessionService(this.db, this.agents, this.turns)
@@ -65,6 +70,10 @@ export class Service {
   }
   setIdleReleaseMinutes(minutes: number) {
     this.agents.setIdleReleaseMinutes(minutes)
+  }
+  revokeHistory() {
+    for (const link of this.links.values())
+      for (const state of link.sessions.values()) state.history?.end()
   }
   async call<K extends ServiceMethod>(
     method: K,

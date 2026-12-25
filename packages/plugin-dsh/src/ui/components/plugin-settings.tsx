@@ -65,6 +65,7 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
     ['showChildren', 'plugin.children'],
     ['showUsage', 'plugin.usage'],
     ['syncSwitchContext', 'plugin.syncSwitchContext'],
+    ['shareToolDetails', 'plugin.shareToolDetails'],
   ] as const
   return (
     <>
@@ -114,12 +115,16 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
             <span className="acp-grow">{t(key)}</span>
             <Switch
               checked={next[field]}
-              disabled={busy}
+              disabled={
+                busy ||
+                (field === 'shareToolDetails' && !next.syncSwitchContext)
+              }
               label={t(key)}
               onChange={(v) => update({ [field]: v })}
             />
           </div>
         ))}
+        <small>{t('plugin.shareToolDetailsHint')}</small>
         <label>
           {t('plugin.idle')}
           <Input
@@ -267,7 +272,15 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
   )
 }
 
-export function PluginSettings({ ctx, rpc, updates }: { ctx: UiContext; rpc: Rpc; updates: Updates }) {
+export function PluginSettings({
+  ctx,
+  rpc,
+  updates,
+}: {
+  ctx: UiContext
+  rpc: Rpc
+  updates: Updates
+}) {
   const [bus] = useState(() => channel(ctx, null, rpc))
   const s = useData(bus)
   return (
@@ -293,15 +306,20 @@ export function PluginSettings({ ctx, rpc, updates }: { ctx: UiContext; rpc: Rpc
             <GlobalAgents s={s} bus={bus} />
           </fieldset>
           <PreferencesForm s={s} bus={bus} saved={s.preferences} />
-          <AboutUpdates updates={updates} disabled={!!s.pending || !!s.offline} />
+          <AboutUpdates
+            updates={updates}
+            disabled={!!s.pending || !!s.offline}
+          />
         </>
       ) : (
         !s.offline && <small role="status">{t('settings.reading')}</small>
       )}
       <a
-        href={language() === 'zh'
-          ? 'https://github.com/NateYip/dsh-acp-switch/blob/master/README.zh-CN.md'
-          : 'https://github.com/NateYip/dsh-acp-switch#readme'}
+        href={
+          language() === 'zh'
+            ? 'https://github.com/NateYip/dsh-acp-switch/blob/master/README.zh-CN.md'
+            : 'https://github.com/NateYip/dsh-acp-switch#readme'
+        }
         target="_blank"
         rel="noopener noreferrer"
       >

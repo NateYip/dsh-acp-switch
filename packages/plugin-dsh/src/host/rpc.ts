@@ -59,6 +59,11 @@ export function registerRpc(
           const { next, previous } = call[1]
           if (next.defaultAgent) bridge.db.agent(next.defaultAgent)
           await preferences.save(next, previous)
+          if (
+            !next.syncSwitchContext ||
+            (previous.shareToolDetails && !next.shareToolDetails)
+          )
+            bridge.service.revokeHistory()
           bridge.service.setIdleReleaseMinutes(next.idleReleaseMinutes)
         } else if (call[0] === 'gateway') {
           value = await control(call[1].action)

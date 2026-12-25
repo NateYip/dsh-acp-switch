@@ -10,6 +10,7 @@ import type {
 import type { Event, Publish, Answer } from '../shared/events.js'
 import { problem, codeOf, formatMessage } from '../shared/check.js'
 import { fromDSH } from './references.js'
+import { localRoot } from './session-binding.js'
 import {
   buildWatermark,
   makeAssistantEntry,
@@ -83,6 +84,8 @@ export async function* streamStep(
   const { row, signal, request, turn } = step
   const ownModel = 'ACP · ' + bridge.service.db.agent(row.agent).name
   const sync = bridge.syncSwitchContext()
+  const details = sync && bridge.shareToolDetails()
+  const owner = bridge.ctx.agents.get(session)
   const inputId = sync && step.input.at(-1)?.id
   const activitySeqs: number[] = []
   const handoff = planHandoff({
@@ -93,8 +96,31 @@ export async function* streamStep(
     ),
     mark: bridge.db.handoff(session, row.id),
     enabled: sync,
+    details,
     activity: (id) => bridge.db.handoffActivity(session, id, row.cwd),
   })
+  const version = sync && bridge.db.handoffVersion(session, row.cwd)
+  const visibleIds = handoff.all.flatMap((entry) =>
+    entry.id ? [entry.id] : [],
+  )
+  const authorized = () => {
+    if (
+      !owner ||
+      signal.aborted ||
+      owner.session.header?.origin === 'subagent' ||
+      bridge.ctx.agents.get(session) !== owner ||
+      bridge.current(session)?.id !== row.id ||
+      !bridge.syncSwitchContext() ||
+      (details && !bridge.shareToolDetails()) ||
+      localRoot(bridge.ctx, owner) !== row.cwd ||
+      bridge.db.handoffVersion(session, row.cwd) !== version
+    )
+      return false
+    const visible = owner.session.deriveMessages?.()
+    if (!visible) return true
+    const ids = new Set(visible.map((message) => message.id))
+    return visibleIds.every((id) => ids.has(id))
+  }
   const deliveredTexts: string[] = []
   type Chunk = Block & { message?: string | null; seq: number }
   const seenTools = new Set<string>()
@@ -115,6 +141,11 @@ export async function* streamStep(
       inputId &&
       (kind === 'tool_call' ||
         kind === 'tool_call_update' ||
+        kind === 'terminal' ||
+        kind === 'plan' ||
+        kind === 'plan_update' ||
+        kind === 'plan_removed' ||
+        kind === 'compaction_update' ||
         kind === 'agent_message_chunk')
     ) {
       activitySeqs.push(seq)
@@ -214,7 +245,14 @@ export async function* streamStep(
       300000,
       publish,
       request?.requestId,
-      handoff.prefix,
+      sync && handoff.timeline.length
+        ? {
+            session,
+            timeline: handoff.timeline,
+            authorized,
+            render: handoff.render,
+          }
+        : undefined,
     )
     task = pending
     // Observe late rejection after an abort or early return without waiting
@@ -332,11 +370,10 @@ export async function* streamStep(
         }
         const reply = makeAssistantEntry(ownModel, deliveredTexts)
         const nextTranscript = reply ? [...handoff.all, reply] : handoff.all
-        bridge.db.setHandoff(
-          session,
-          row.id,
-          buildWatermark(nextTranscript, turn),
-        )
+        bridge.db.setHandoff(session, row.id, {
+          ...buildWatermark(nextTranscript, turn),
+          startInput: handoff.startInput,
+        })
       }
     } else {
       request?.reject(

@@ -18,7 +18,12 @@ import { historyServer } from './mcp.js'
 export async function openHistoryBridge(
   source: HistorySource,
   authorized: () => boolean,
-  options: { node?: string; relay?: string } = {},
+  options: {
+    node?: string
+    relay?: string
+    /** Optional per-request gate, e.g. only while a host turn is running. */
+    active?: () => boolean
+  } = {},
 ) {
   let closed = false
   let revoked = false
@@ -33,7 +38,8 @@ export async function openHistoryBridge(
   if (!allowed()) throw new Error('History access denied')
   let history: History | undefined
   function current() {
-    if (!history) throw new Error('Unbound history')
+    if (!history || (options.active && !options.active()))
+      throw new Error('Inactive history')
     return history
   }
   const mcp = historyServer({
@@ -114,7 +120,7 @@ export async function openHistoryBridge(
         throw new Error('History access denied')
       // Publish new entries only when the host starts another authorized turn.
       const next = new History(source, allowed)
-      if (next.revision < current().revision) {
+      if (!history || next.revision < history.revision) {
         revoked = true
         throw new Error('History source changed')
       }
