@@ -1,6 +1,6 @@
 {
   "name": "dsh-acp-switch",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "license": "MIT",
   "packageManager": "pnpm@10.34.10",
   "publishConfig": {
