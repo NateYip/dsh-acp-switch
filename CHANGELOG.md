@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.7.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.6.0...v1.7.0) (2026-12-25)
+
+### Features
+
+* **handoff:** 完成 ACP 交付恢复、分支隔离和只读 MCP 历史回查 ([949a2e3](https://github.com/NateYip/dsh-acp-switch/commit/949a2e37dbba28e7a181ceca56288970237ff31f))
+* **handoff:** 抽离独立 ACP 交接核心并接入 DSH 工作区插件 ([1370dbf](https://github.com/NateYip/dsh-acp-switch/commit/1370dbf202351c9b56cd50d860e3f9989ac20712))
+* **handoff:** 接入 DSH 跨 Agent 上下文交接与按轮授权的历史回查 ([7d13054](https://github.com/NateYip/dsh-acp-switch/commit/7d13054bed953e14228df0faa85d699c1b972fec))
+
+### Bug Fixes
+
+* **history:** 默认共享可见工具详情并区分权限和记录缺失 ([4208caf](https://github.com/NateYip/dsh-acp-switch/commit/4208cafcbf36ac4b3ac06e619adfdf838f806dec))
+
 ## [1.6.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.5.0...v1.6.0) (2026-12-25)
 
 ### Features
