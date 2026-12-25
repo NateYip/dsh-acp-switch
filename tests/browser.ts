@@ -146,17 +146,12 @@ try {
   assert(liveConnected, 'ACP event stream did not connect')
   await box.fill('stream-gate')
   await box.press('Enter')
-  // The fixture cannot finish before we answer the approval. The text must
-  // already be in the native assistant, not duplicated in an activity card.
-  const partial = page.getByText('Streaming before approval.', { exact: true })
+  // The fixture cannot finish before we answer the approval. The intermediate
+  // text must already stream live via SSE inside the activity timeline.
+  const partial = page
+    .locator('.acp-flow-activity')
+    .getByText('Streaming before approval.', { exact: true })
   await partial.first().waitFor()
-  assert.equal(
-    await page
-      .locator('.acp-flow-activity')
-      .getByText('Streaming before approval.')
-      .count(),
-    0,
-  )
   await page
     .getByText(/允许一次/)
     .first()
@@ -174,7 +169,14 @@ try {
     .getByText(/selected/)
     .first()
     .waitFor()
-  assert.equal(await partial.count(), 1)
+  assert.equal(
+    await page.getByText('Streaming before approval.', { exact: true }).count(),
+    1,
+  )
+  assert.equal(
+    await page.locator('.acp-flow-activity').getByText(/selected/).count(),
+    0,
+  )
   await box.fill('features')
   await box.press('Enter')
   await page.getByText('Echo features').first().waitFor()

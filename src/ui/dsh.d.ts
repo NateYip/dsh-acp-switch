@@ -112,6 +112,7 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     IconDownloadOutlineRegular: Icon,
     IconEditOutlineRegular: Icon,
     IconFolderOpenOutlineRegular: Icon,
+    IconGlobeOutlineRegular: Icon | undefined,
     IconLinkOutlineRegular: Icon,
     IconPaperclipOutlineRegular: Icon,
     IconPlusOutlineRegular: Icon,
@@ -119,7 +120,8 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     IconSearchOutlineRegular: Icon,
     IconSettingsOutlineRegular: Icon,
     IconSparkleRegular: Icon,
-    IconTerminalOutlineRegular: Icon
+    IconTerminalOutlineRegular: Icon,
+    IconThinkOutlineRegular: Icon | undefined
 }
 
 declare module '@deepseek-ai/dsh-client-ui-primitives/client' {

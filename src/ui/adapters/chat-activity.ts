@@ -11,6 +11,7 @@ type ActivityState = {
   readonly turn: number
   readonly startSeq: number
   readonly durableAssistantSeq?: number
+  readonly durableInterrupted?: boolean
   readonly liveAssistantSeq?: number
   readonly endSeq?: number
   readonly closed: boolean
@@ -29,18 +30,40 @@ function minSeq(current: number | undefined, next: number): number {
   return current === undefined ? next : Math.min(current, next)
 }
 
+function isVisibleLiveChunk(data?: Record<string, unknown>): boolean {
+  const chunk = data?.chunk as Record<string, unknown> | undefined
+  if (!chunk || typeof chunk !== 'object') return true
+  const type = chunk.type
+  if (type === 'text-delta' || type === 'reasoning-delta')
+    return typeof chunk.text === 'string' && chunk.text.length > 0
+  if (type === 'block-end') {
+    const block = chunk.block as Record<string, unknown> | undefined
+    if (!block || block.type === 'tool-call') return false
+    if (block.type === 'text' || block.type === 'reasoning')
+      return typeof block.text === 'string' && block.text.length > 0
+    return true
+  }
+  return false
+}
+
 function applyMatch(
   state: ActivityState,
   type: string,
   seq: number,
+  data?: Record<string, unknown>,
 ): ActivityState {
   if (type === 'assistant/message' || type === 'assistant/attempt') {
     const durableAssistantSeq = minSeq(state.durableAssistantSeq, seq)
-    return durableAssistantSeq === state.durableAssistantSeq
+    const durableInterrupted =
+      state.durableInterrupted ||
+      (type === 'assistant/message' && data?.interrupted === true)
+    return durableAssistantSeq === state.durableAssistantSeq &&
+      durableInterrupted === state.durableInterrupted
       ? state
-      : { ...state, durableAssistantSeq }
+      : { ...state, durableAssistantSeq, durableInterrupted }
   }
   if (type === 'assistant/live-chunk') {
+    if (!isVisibleLiveChunk(data)) return state
     const liveAssistantSeq = minSeq(state.liveAssistantSeq, seq)
     return liveAssistantSeq === state.liveAssistantSeq
       ? state
@@ -92,10 +115,15 @@ export const acpActivityDefinition: ConversationNodeDefinition<ActivityState> = 
       startSeq: match.event.seq,
       closed: match.event.type === 'turn/end',
     }
-    return applyMatch(base, match.event.type, match.event.seq)
+    return applyMatch(base, match.event.type, match.event.seq, match.event.data)
   },
   update(context, match) {
-    return applyMatch(context.state, match.event.type, match.event.seq)
+    return applyMatch(
+      context.state,
+      match.event.type,
+      match.event.seq,
+      match.event.data,
+    )
   },
   buildViewNode(context) {
     const state = context.state
@@ -110,7 +138,12 @@ export const acpActivityDefinition: ConversationNodeDefinition<ActivityState> = 
       (location.kind === 'turn' || location.kind === 'step'
         ? location.turn.end?.seq
         : undefined)
-    const assistantSeq = state.durableAssistantSeq ?? state.liveAssistantSeq
+    // Match DSH assistant-step's own anchor rule: interrupted messages move to
+    // their durable seq, while normal settled messages retain firstVisibleSeq
+    // during the live session and fall back to durable seq on history reload.
+    const assistantSeq = state.durableInterrupted
+      ? (state.durableAssistantSeq ?? state.liveAssistantSeq)
+      : (state.liveAssistantSeq ?? state.durableAssistantSeq)
     const anchorSeq =
       assistantSeq !== undefined
         ? assistantSeq - 0.05
