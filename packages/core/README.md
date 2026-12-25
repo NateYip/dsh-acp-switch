@@ -1,6 +1,28 @@
 # @acp-switch/core
 
+Standalone ACP client-side handoff library for Node.js 22.15+. The package is private to this workspace. Run `pnpm run test:core-package` from the repository root to install the local archive in a temporary project and run the [quickstart](../../examples/standalone/quickstart.mjs) and [stdio examples](../../examples/standalone/handoff.test.mjs). No DSH, vendor credentials or model calls required.
+
 ACP Client 侧交接库，尚未发布。宿主管理连接、会话恢复、权限与用户决策。每个授权范围（用户、工作区、会话、分支）分配独立且不复用的 `scope`。不同 Agent 保留各自的 ACP 会话；交接文本是背景，不是需要重新执行的工具调用。
+
+## 先跑一次 A → B → A
+
+在仓库根目录执行：
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm run test:core-package
+```
+
+脚本构建 Core，在工作区外安装打包产物，然后运行两个示例：
+
+1. [内存示例](../../examples/standalone/quickstart.mjs) 模拟 `session/update`，打印每次发送的背景。B 看到 A 的失败记录，宿主可按原文回查获准的诊断信息；切回 A 只看到 B 接手期间的新内容。
+2. [stdio 示例](../../examples/standalone/handoff.test.mjs) 启动独立模拟 Agent，验证三个进程交接、MCP 分页读取原始日志和 Diff、撤权、无 MCP 时的内联详情及重启恢复。
+
+要在自己的 Node 项目中试用，构建后在仓库根目录运行 `pnpm --filter @acp-switch/core pack --out /绝对路径/core.tgz`，再到目标项目运行 `pnpm add /绝对路径/core.tgz`。插件用户无需单独安装此库。
+
+## 接入已有 ACP Client
+
+同一授权范围的各 Agent 共用一个 `Conversation`。下面的 `connection`、`subscribeToCurrentTurn` 和会话身份由宿主提供。与 DSH 插件的默认偏好不同，Core 只有在宿主显式提供 `shareToolDetails` 时才记录详情。
 
 ```ts
 import { Conversation } from '@acp-switch/core'

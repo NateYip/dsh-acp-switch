@@ -16,8 +16,8 @@
         "zh": "ACP Agent 切换"
       },
       "description": {
-        "en": "Switch local ACP v1 agents in DSH chat, stream replies and release idle processes.",
-        "zh": "在 DSH 原生聊天里切换本机 ACP v1 Agent，支持流式回复和空闲进程回收。"
+        "en": "Switch local ACP agents in one DSH chat. Visible chat and tool details are shared by default; disable sharing in Preferences.",
+        "zh": "在同一 DSH 对话中切换本机 ACP Agent，接续上下文、回查工具结果。默认共享可见对话和工具详情，可在偏好中关闭。"
       },
       "icon": "icons/dsh-acp-switch.svg",
       "author": "NiteYip",

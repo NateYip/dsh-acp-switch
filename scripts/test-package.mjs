@@ -36,6 +36,8 @@ try {
   assert.equal(consumer(`${name}/package.json`).version, version)
   for (const file of [
     'LICENSE',
+    'README.md',
+    'README.zh-CN.md',
     'dist/index.js',
     'dist/client.js',
     'dist/relay.js',

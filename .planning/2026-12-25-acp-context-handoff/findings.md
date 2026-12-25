@@ -49,6 +49,12 @@
 ## P5 宿主历史源
 
 - DSH 0.4.0-alpha.1 的 [Session 接口](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/core/session/src/session.ts#L203-L222) 指定 `deriveMessages()` 是应用当前消息投影及压缩替换后的表面。直接扫描 `readEvents()` 会包含被替换的记录。以宿主可见消息为边界，用输入 ID、会话和 cwd 关联 SQLite 活动；不用裸回放序号补齐缺失记录。
-- 保留自动同步开关，可能包含敏感信息的输出和 Diff 必须额外显式授权。原生工具按本次调用的主 Agent 绑定，ACP 工具按本次 `session/new|load|resume` 独立创建，不能将一份授权复用于共享进程的其他会话。
+- 保留自动同步及工具详情两个开关。P5 试用后按用户要求改成详情默认开启，显式关闭优先。原生工具按本次调用的主 Agent 绑定，ACP 工具按本次 `session/new|load|resume` 独立创建，不能将一份授权复用于共享进程的其他会话。
+- Cursor → CodeBuddy 实测中，源端已上报并存储 `rawOutput.stdout`，但接收端的工具列表只有 `hasDetail: false`。因此列表和搜索需同时标明本轮 `detailsEnabled`；共享关闭时不透露单条记录是否存有输出，详情不可读不能直接推断为数据未保存。
 - ACP 工具的生命周期分两层：连接绑定到真实 session，授权只活到 `session/prompt` 结束或取消。相同连接可切回并推进快照。若可见时间线已被重写，不把旧编号指向新内容；该连接只内联当前获准的缺失内容，重连后再使用新的工具实例。新建及第一次手动恢复用首条输入 ID 限制后续回查；找不到该边界时不扩大授权。
 - 插件打包需同时包含 `dist/relay.js`。在临时项目按真实依赖安装根包，通过模拟 DSH 的 `agent/pre-step` 和模型适配器驱动独立 ACP 进程，核对它实际从 MCP 读到了 `BUILD_FAILED`。这验证了打包路径和协议链路，不等同于在桌面 DSH 和已登录的厂商 CLI 上跑过。
+
+## P6 分发核对
+
+- npm 公共仓库初查根包返回 E404；GitHub 最新正式附件 v1.6.0 对应旧代码。不可把功能分支上同名测试包当作正式附件发布。仓库约定首发复用新版本 Release 的同一份已验证附件，后续 Trusted Publishing 另行配置。
+- GitHub 优先展示 `.github/README.md`，npm 则需包根的 `README.md`。两处入口分别面向仓库访问者与插件安装者。`@acp-switch/core` 未选定公开 scope，保持 private。

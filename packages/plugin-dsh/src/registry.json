@@ -107,7 +107,7 @@
         "--acp"
       ],
       "runner": "npx",
-      "pkg": "@tencent-ai/codebuddy-code@2.191.6"
+      "pkg": "@tencent-ai/codebuddy-code@2.191.9"
     },
     {
       "id": "codex-acp",
@@ -119,7 +119,7 @@
       ],
       "args": [],
       "runner": "npx",
-      "pkg": "@agentclientprotocol/codex-acp@2.17.0"
+      "pkg": "@agentclientprotocol/codex-acp@2.18.0"
     },
     {
       "id": "cortex-code",
@@ -219,7 +219,7 @@
         "--acp"
       ],
       "runner": "npx",
-      "pkg": "dirac-cli@0.6.8"
+      "pkg": "dirac-cli@0.6.9"
     },
     {
       "id": "factory-droid",
@@ -239,7 +239,7 @@
         "FACTORY_DROID_AUTO_UPDATE_ENABLED": "false"
       },
       "runner": "npx",
-      "pkg": "droid@1.41.0"
+      "pkg": "droid@1.42.0"
     },
     {
       "id": "fast-agent",
@@ -335,7 +335,7 @@
         "stdio"
       ],
       "runner": "npx",
-      "pkg": "@xai-official/grok@1.0.119"
+      "pkg": "@xai-official/grok@1.0.120"
     },
     {
       "id": "harn",
@@ -543,7 +543,7 @@
         "--acp"
       ],
       "runner": "npx",
-      "pkg": "@qoder-ai/qodercli@1.2.4"
+      "pkg": "@qoder-ai/qodercli@1.2.5"
     },
     {
       "id": "qwen-code",

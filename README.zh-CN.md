@@ -1,34 +1,52 @@
 # DSH ACP Switch
 
-[English](.github/README.md) | 简体中文
+[English](.github/README.md) · 简体中文 · [安装包](https://github.com/NateYip/dsh-acp-switch/releases/latest) · [交接 SDK](packages/core/README.md)
 
-在 DeepSeek Harness 原生聊天里使用本机 [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) Agent。输入框左下角一个 Agent 菜单即可在 **DSH 原生**与支持 ACP v1 stdio 的 Agent 之间切换；消息、草稿、附件、停止按钮和会话列表继续使用 DSH。
+**在同一个 DeepSeek Harness 对话里换 Agent，接着做刚才的事。** 让 Cursor 跑测试，切到 CodeBuddy 分析失败原因，再切回 Cursor 审查修改。无需手动复制对话，也不用把一个 Agent 配成另一个的子任务。
 
-**环境要求：** DeepSeek Harness `^0.3.0-rc.4` 或 `0.4.0-alpha.1`、本机已有一个 ACP v1 stdio Agent；仅从源码构建插件时需要 Node.js `>= 22.15`。
-
-## 功能
-
-- 界面跟随 DSH 的语言设置，支持简体中文和英文，其他内置语言回退到英文。Agent 提供的消息、模型名称和命令说明保留原文。
-- 一个菜单切换 Agent；随插件打包[官方 ACP Registry](https://agentclientprotocol.com/get-started/registry) 快照（45 项），目录项显示官方图标，手动添加的 Agent 使用默认兜底。
-- 当前 ACP 会话公布的斜杠指令（`/acp:review src`），以及通过输入框模型按钮切换模型与推理强度。
-- 文件、图片、音频和链接引用（`@./`、`@src/main.ts#L5-L20`）、只读会话回放、按工作区隔离的 ACP 会话。
-- 钥匙串与交互式终端登录，DSH 原生审批、文件读取、Diff 和终端输出。
-- ACP 会话改名、实时通知、多计划与 Markdown 计划、上下文压缩摘要、子 Agent 任务与交互。
-- 本地 HTTP 网关默认关闭；数据保存在 `DSH_HOME/acp-switch`。
+插件通过 [ACP v1 stdio](https://agentclientprotocol.com/) 连接本机 Agent。草稿、附件、停止按钮和会话列表仍由 DSH 管理。每个 Agent 使用自己的登录状态、模型、Skills 和 MCP 配置。
 
 ## 安装
 
+适用 DSH `^0.3.0-rc.4` 或 `0.4.0-alpha.1`。需要可在本机运行的 ACP Agent；从源码构建插件需 Node.js `>=22.15`。
+
+**桌面版**：在 **插件 → 添加插件** 中输入 [`dsh-acp-switch`](https://www.npmjs.com/package/dsh-acp-switch)。**Web 版**可用以下命令：
+
+```sh
+dsh plugin --profile web add dsh-acp-switch
+```
+
+安装后重新加载插件或重启 DSH。如果包源还未同步，请使用 [GitHub Release](https://github.com/NateYip/dsh-acp-switch/releases/latest) 中的安装命令。
+
+<details>
+<summary>其他安装方式：预构建包、插件索引、本地开发和 Git</summary>
+
 | 方式 | 操作 |
 | --- | --- |
-| [GitHub Release 预构建包（推荐）](https://github.com/NateYip/dsh-acp-switch/releases/latest) | 复制发布说明中的安装命令，或下载附件 `dsh-acp-switch-<版本>.tgz` 后执行 `dsh plugin --profile web add "/绝对路径/安装包.tgz"`。不要下载 Source code。无需编译，安装时仍需联网获取依赖 |
-| [npm 公共仓库](https://www.npmjs.com/package/dsh-acp-switch)（发布后） | `dsh plugin --profile <profile> add dsh-acp-switch`，或在**插件 → 添加插件**里填包名。通过 pnpm 发布的包包含预构建产物 |
-| 本地目录 | `dsh plugin --profile web add ./`，或在**插件 → 添加插件**里选目录 |
+| 预构建包 | 下载 Release 附件 `dsh-acp-switch-<版本>.tgz`，执行 `dsh plugin --profile web add "/绝对路径/安装包.tgz"`。不要下载 Source code。安装时仍需联网获取依赖。 |
+| 本地目录 | 先按下方开发说明构建，再执行 `dsh plugin --profile web add ./`，或在**插件 → 添加插件**里选项目根目录。 |
 | Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`（pnpm 11 需先放行构建脚本，再由 `prepare` 构建 `dist/`） |
 | 插件索引 | 在**发现 → 添加索引源**里填 `https://nateyip.github.io/dsh-acp-switch/index.json`，索引来自 [docs/index.json](docs/index.json) |
 
-安装新组合包后重新加载插件或重启 DSH；本地链接的目录重新构建后需刷新 Web 页面（本项目没有自动 dev watcher）。
+</details>
 
-## 快速开始
+> **切换前请确认共享范围。** 自动同步和工具详情共享默认开启。日志与文件差异可能含敏感信息。若无法使用历史回查工具，缺失轮次的获准详情会全文发送给目标 Agent。可在 **插件设置 → 通用偏好** 分别关闭；无法收回已发送内容。
+
+## 第一次接力
+
+先在输入框左下角选择 **DSH 原生 → 添加 Agent**，从本机或 [ACP Registry](https://agentclientprotocol.com/get-started/registry) 选择两个可信的 Agent。核对启动命令并完成登录。在**同一个对话、同一个工作目录**中，等每轮结束后直接切换，不要点「新建会话」。
+
+| 当前 Agent | 试着发送 | 预期行为 |
+| --- | --- | --- |
+| Cursor | 「跑一次测试，只报告是否通过。」 | 正文留在 DSH，插件记录 Agent 上报的工具活动。 |
+| CodeBuddy | 「不要重跑。查上一轮工具输出，解释失败原因。」 | 自动收到缺失的对话和状态；可从已记录的详情中找原始报错。 |
+| Cursor | 「根据刚才的分析，给出修复方案。」 | 原会话可恢复时，只补充 CodeBuddy 接手期间的新内容。 |
+| DSH 原生 | 「总结两位 Agent 的结论。」 | 恢复原生模型，沿用 DSH 历史，必要时调用同名回查工具。 |
+
+具体能力取决于 Agent 的 ACP 实现。插件不会为了补历史自动重新执行工具。
+
+<details>
+<summary>配置、登录和手动添加 Agent</summary>
 
 1. 点击输入框左下角的 Agent 按钮（显示 **DSH 原生**），选择 **添加 Agent**。
 2. 在 **本机已找到** 或 **ACP Registry** 分组选一项，点 **查看配置** 核对程序、参数和来源，再选 **仅添加** 或 **添加并使用**。
@@ -39,18 +57,40 @@
 
 「本机已找到」只检查 `PATH`、Homebrew、NVM、Volta、Bun 和常用用户级 `bin` 目录中的已知可执行名，不会执行候选程序；只有在使用或测试连接时才启动进程并进行 ACP 握手。
 
-## 使用说明
+</details>
+
+## 上下文如何交接
+
+**自动补对话，按需查详情。** 插件通过 `session/prompt` 发送目标 Agent 缺失的可见正文和工具状态，不按条数或字符数裁剪。能关联到输入 ID 的 ACP 活动还包括中间正文、计划和文件变更概况。目标 Agent 仍可能拒绝超大的请求。
+
+自动同步开启时，插件为新连接的 ACP 会话添加只读 `acp-history` MCP。回查范围是当前会话可见且获准的历史，不只限于本次增量。只有执行中的授权轮次能调用对应的 ACP 回查工具。
+
+| 工具 | 用法 |
+| --- | --- |
+| `acp_history_list` | 列出记录。一次调用可能有多次状态更新，找 `hasDetail: true` 的那一条。 |
+| `acp_history_search` | 按原文搜索，例如查找 `BUILD_FAILED`。翻页时保留 `revision`，把 `next` 传给 `after`。 |
+| `acp_history_read` | 按 `id` 读取，`field: "text"` 是正文或状态，`field: "detail"` 是详情。把 `next` 传给 `offset` 可继续读取。 |
+
+### 为什么有时只看到 `completed`？
+
+- `detailsEnabled: false`：详情共享已关闭，不表示数据不存在。检查 **插件设置 → 通用偏好 → 允许回查工具输出、终端日志和文件差异**。显式关闭的设置会保留。
+- `NO_DETAIL`：这一条没有可读详情。检查同一次调用的其他更新；Agent 未上报的输出无法还原。
+- `HISTORY_INACTIVE`：当前轮次没有有效授权。在当前会话重新发消息；若最初建连时关闭了同步，开启后需重连。
+
+主动新建或首次手动加载、恢复会话不会灌入旧 DSH 历史。交接不含私有推理、原始工具参数或附件二进制，也不能恢复宿主已删除、压缩替换或未记录的内容。
+
+## 日常使用
 
 - **插件设置：** 从侧边栏 **插件 → 已安装插件 → ACP Agent 切换** 或输入框菜单的 **插件设置** 进入。不必打开会话即可增删改 Agent、管理钥匙串变量和保存偏好。默认 Agent 在 ACP 列表中置顶，未绑定时优先用于管理，不会自动启动或接管对话。跟随工具打开文件可按会话覆盖；隐藏子任务不影响审批请求。
 - **指令：** 输入框行首输入 `/` 显示 **当前 Agent 名称 · Agent 指令** 分组，`/acp:` 过滤 Agent 指令；按发送键才会执行。断线或 Agent 未公布指令时该分组隐藏。
 - **模型：** 模型按钮跟随 ACP 会话的配置选项；推理强度按 Agent 返回的新配置走，切回原生会恢复本会话先前的模型，DSH 全局默认值不变。
-- **切换与交接：** 同一个 DSH 会话里，每个 Agent 和工作目录保留独立的 ACP 会话。原生 → ACP、ACP → ACP 默认通过 `session/prompt` 补齐缺失的可见正文和工具状态。能关联到输入 ID 的 ACP 活动还包括中间正文、计划和文件变更概况。切回原生直接使用 DSH 已有的消息。主动新建或首次手动加载、恢复的会话不会收到此前的 DSH 历史。交接不按条数或字符数截断；不含私有推理、原始工具参数或附件二进制，也不能恢复宿主已删除、压缩替换或未记录的内容。
-- **历史回查：** 在 **插件设置 → 通用偏好** 开启自动同步后，插件为新连接的 ACP 会话添加只读 `acp-history` MCP。支持时可用 `acp_history_list`、`acp_history_search` 和 `acp_history_read` 分页回查。切回 DSH 后，主 Agent 也能通过同名原生工具查询。关闭同步会阻止新查询，不能收回已发送的内容。若建连时关闭了同步，重新开启后需重连才能挂载 MCP。
-- **工具详情（默认开启）：** 自动同步时，Agent 可读取当前会话此前可见轮次的工具输出、终端日志和文件差异。它们可能包含敏感信息。若回查工具不可用，缺失轮次的详情会全文随对话发送，目标可能拒绝超大的请求。切换到不可信 Agent 前，请在 **插件设置 → 通用偏好** 关闭 **允许回查工具输出、终端日志和文件差异**。已明确关闭的设置会保留。
-- **回查提示：** `detailsEnabled: false` 表示共享已关闭，不能据此判断原始输出是否存在。开启时，选择 `hasDetail: true` 的记录读取 `field: "detail"`。同一次工具调用可能有多条状态更新，通常应查看最后一条。`NO_DETAIL` 表示该条记录没有可读详情；`HISTORY_INACTIVE` 表示本轮没有有效授权。
+- **附件和语言：** 使用 `@./`、`@src/main.ts#L5-L20` 引用文件、图片、音频和链接。界面随 DSH 切换中英文，其他语言回退到英文，Agent 内容保留原文。
 - **会话与文件：** 文本附件上限 256 KB，图片和二进制各 10 MB，音频 25 MB，每轮合计 40 MB。本地会话标题可查看只读回放，**加载** 请求远端回放，**恢复** 只接续上下文，不会向 DSH 历史补写旧消息。
 - **多根工作区：** 使用该会话的本地工作目录。调整工作区目录顺序不会把会话切到另一目录，也不会自动将其他根目录加入 ACP 的访问范围。
 - **空闲回收：** 逐个 Agent 和工作目录计时，默认空闲 15 分钟后退出进程。在 **插件设置 → 通用偏好** 中可设为 1–1440 分钟，0 表示禁用。运行任务、审批、登录和活动子任务会阻止回收。下次发送消息时尝试恢复原会话；若 Agent 不支持恢复或加载，仍有会话的进程会保留。
+
+### 数据与权限
+
 - 插件将配置存入 `agents.json`，会话、事件与回放存入 SQLite，目录为 `DSH_HOME/acp-switch`（默认 `~/.dsh/acp-switch`）。凭据保存在系统钥匙串中。
 - **可选钥匙串：** 缺少 `@napi-rs/keyring` 或系统钥匙串不可用时，无需钥匙串的 Agent 仍可使用。需要已保存凭据的 Agent 会停止启动并提示错误，不会回退到明文配置或同名环境变量。
 - [本地 HTTP 网关](docs/local-agent-gateway.md) 在 **插件设置** 手动开启后仅本次运行监听 `127.0.0.1`，默认端口 `39100`。修改端口并保存后，下次启动网关生效。由环境变量管理时，此处只读。
@@ -86,15 +126,16 @@ corepack pnpm run build
 | --- | --- |
 | `pnpm run typecheck` | 严格检查源码、脚本和测试的 TypeScript 类型 |
 | `pnpm test` | 本地模拟 Agent 与临时目录测试；网关用例监听本机临时端口 |
-| `pnpm run build` | 先类型检查，再生成宿主 ESM `dist/index.js` 与前端模块 `dist/client.js` |
+| `pnpm run build` | 先类型检查，再生成宿主 `dist/index.js`、前端 `dist/client.js` 和回查转发器 `dist/relay.js` |
 | `pnpm run registry:update` | 从[官方目录](https://github.com/agentclientprotocol/registry)重新生成精简快照 |
 | `pnpm run icons:update` | 重新下载并清理官方图标，生成 `packages/plugin-dsh/src/ui/icons.json` |
 | `pnpm run test:browser` | 设置 `DSH_TEST_URL` 或 `DSH_TEST_LOG` 后，用 Playwright 连接隔离的 DSH Web 实例 |
-| `pnpm pack` | 重新构建并生成可分发的 tarball |
+| `pnpm pack && pnpm run test:package` | 打包并在临时项目验证插件、工具注册和跨进程回查 |
+| `pnpm run test:core-package` | 在工作区外安装 Core 压缩包，运行独立 ACP 示例和测试 |
 
 工作区采用 pnpm + Turborepo。根目录仍是插件分发入口；原 `src/` 和 `tests/` 仅保留作迁移参考，新代码和测试请放到对应工作区包中。
 
-- [packages/core](packages/core)：独立 ACP 交接库，支持内存和 SQLite 日志，不依赖 DSH。
+- [packages/core](packages/core/README.md)：独立 ACP 客户端交接库，支持内存和 SQLite 日志，不依赖 DSH。当前仅供工作区和本地打包使用，安装插件无需单独安装 SDK。
 - [packages/plugin-dsh](packages/plugin-dsh)：DSH 宿主、ACP 进程、界面及插件测试。
 - [examples/standalone](examples/standalone)：三个独立的模拟 ACP 进程。构建后用 `pnpm --filter @acp-switch/standalone test` 验证交接。
 
