@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test handoff.test.mjs"
+    "test": "node --test handoff.test.mjs",
+    "test:interop": "node --test interop.test.mjs"
   },
   "dependencies": {
     "@acp-switch/core": "workspace:*",
-    "@agentclientprotocol/sdk": "^2.15.0"
+    "@agentclientprotocol/sdk": "^2.15.0",
+    "@modelcontextprotocol/client": "2.6.0"
   }
 }

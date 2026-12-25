@@ -28,3 +28,20 @@
 - [DSH 原始会话接口](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/core/session/src/session.ts#L90-L99) 提供 `readEvents()`。插件可按授权读取宿主日志，不要求安装[默认关闭的实验搜索插件](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.4.0-alpha.1/packages/experimental/session-search)，也不让 core 依赖它。
 - [MCP-over-ACP](https://agentclientprotocol.com/rfds/mcp-over-acp) 是候选传输，不是交接协议。即使部分适配器支持，也要按连接协商，在独立适配器内演进。
 - [DSH Together 的交接实现](https://github.com/shkzhang/dsh-together/blob/534326685a2832189bb688f8b2e7f3275adb14bd/src/handoff-v2.ts) 有分页转录，但导出已设上限。我们要分页读取有权限的原始记录，而非分页读取截短的副本。
+
+## 第二轮：交付与工具边界
+
+- 只在写入成功后才检查日志版本，无法阻止两个进程都发出会产生副作用的请求。SQLite 必须在发送前原子预留，网络等待期间不持有写事务。未决状态能阻止正常再次发送，但不等于远端幂等；显式恢复必须由宿主协调。
+- MCP TypeScript SDK 2.6.0 的服务端和客户端为独立包，`./stdio` 提供传输。已用独立进程验证 `registerTool`、严格 Zod 入参、分页与逐次撤权检查。`session/new` 成功不是 MCP 可用的证明；示例 `_meta` 仅为受控夹具反馈，真实 Agent 缺少确认时默认内联授权原文。
+- 工具的只读权限只约束 MCP 调用。向能自行启动子进程的 Agent 提供宿主私有数据库路径不是隔离方案。示例使用仅含该会话共享内容的临时库；DSH 需要宿主侧授权桥接，避免泄露主库或其他会话。
+
+## 第三轮：回放证据与宿主桥接
+
+- ACP SDK 2.15 的 v1 `PromptRequest` 没有标准投递 ID；`user_message_chunk.messageId` 可缺失，`LoadSessionResponse` 不保证原请求完成原因。只有可信适配器能将本次投递 ID、回放用户消息 ID 和完成结果绑定时才能对账，不能靠相同文本或出现助手消息推定完成。
+- MCP SDK 2.6.0 的 `StdioServerTransport` 可以直接使用 Node 读写流；服务端 `use('tools/list', ...)` 可以观察工具发现。这允许宿主持有日志与授权，只向 Agent 给出一次性本地 stdio 转发入口，不需要 Agent 杜撰 `_meta.historyRevision`。
+
+## P3/P4 收尾实测
+
+- 迟到事件可能在另一轮投递期间写入。提交位置应以发送前的快照为准，原目标自己的记录用来源字段排除。否则按提交时日志长度推进，会漏交迟到事件。分支回退使用新范围并停用旧范围，避免稳定引用指向新内容。
+- OpenCode 1.19.6 会额外发送不含工具的标题请求，验收要核对主请求和对应的工具回执。它的回查工具通过 `title=acp-history_acp_history_read` 上报，`name` 为空。先前过滤漏掉了三轮的 9 条工具事件；补充标题匹配后验证为 0 条递归记录。
+- 本机 Cursor Agent 2026.08.11-e8db854 和 npx 缓存的 CodeBuddy Code 2.191.3 通过 `initialize`，均报告 `loadSession: true`；隔离 HOME 下 `session/new` 返回 `-32000 Authentication required`。这不能推断日常登录状态，也未证明其 MCP 工具可用。Kimi 本机解释器失效，临时 Python 下载证书校验失败，改用已安装的 Python 3.14；kimi-cli 1.52 只显示迁移提示，1.51.0 的隔离 `session/new` 要求认证。以上均未继续登录或发模型请求。

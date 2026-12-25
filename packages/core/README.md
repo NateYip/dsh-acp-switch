@@ -1,0 +1,78 @@
+# @acp-switch/core
+
+ACP Client 侧交接库，尚未发布。宿主管理连接、会话恢复、权限与用户决策。每个授权范围（用户、工作区、会话、分支）分配独立且不复用的 `scope`。不同 Agent 保留各自的 ACP 会话；交接文本是背景，不是需要重新执行的工具调用。
+
+```ts
+import { Conversation } from '@acp-switch/core'
+import { prompt } from '@acp-switch/core/acp'
+import { SqliteJournal } from '@acp-switch/core/sqlite'
+
+const source = new SqliteJournal(db, scope)
+const conversation = new Conversation(source)
+await prompt(conversation, {
+  target: { instance, sessionId, generation },
+  text,
+  async send(request, observe) {
+    // 只订阅当前请求的通知，不接入 session/load 的回放。
+    const unsubscribe = subscribeToCurrentTurn(observe)
+    try {
+      return await connection.agent.request('session/prompt', request)
+    } finally {
+      unsubscribe()
+    }
+  },
+})
+```
+
+- `db` 为宿主持有的 `node:sqlite` DatabaseSync。`new Conversation()` 默认只存内存。`instance` 是稳定实例标识，不用模型名。恢复原会话保持 `generation`，新建会话复用旧 ID 时更换它。
+- 默认记录用户文本、助手可见文本和工具 ID、标题、状态。仅通过 `shareToolDetails(update)` 返回所有参与者均可见的原文字符串。未经筛选的参数、私有输出、凭据及历史回查结果不要传入。工具未上报标准名称时，宿主也要过滤回查结果。
+- 请求异常、取消、非 `end_turn` 或本地写入失败时，`conversation.outstanding()` 返回未决投递，阻止下一次发送。宿主必须确认原发送者已停止，再按回放或用户决策调用 `conversation.reconcile(id, { delivered: false })` 释放，或传 `{ delivered: true, entries }` 补入核实的本轮输入和可见活动。不要按超时自动释放。多个进程应指定唯一恢复方。
+
+## 检查点、分支与迟到事件
+
+`target.label` 只负责显示。同名实例用不同的 `instance`，重命名不改变已交付位置。`conversation.branchPoint()` 返回可序列化的版本、范围和已提交边界。`conversation.branch(point, 'fork')` 返回独立会话，只复制截至该边界的共享记录。`'rollback'` 另外停用原分支，旧读取、投递及回执失效。SQLite 可通过旧日志的 `replacementScope()` 找回回退后的范围。回退不是物理删除。
+
+分支不复用原会话的投递位置、迟到事件或授权。宿主须分配新的远端 ACP 会话，保存新 `branchPoint().scope` 并用 `conversation.source` 新建回查桥接；不要将已看到后续内容的旧 Agent 会话直接用于分支。未决投递须先核对。
+
+确认原轮次的唯一来源后，用 `appendLateActivity(conversation, { target, deliveryId, eventId, updates, shareToolDetails })` 补录完整事件批次。`eventId` 是该投递内稳定的事件标识，不能只用会复用的工具 ID。重复批次忽略；其他目标在下一次增量收到。无可靠归属时不要补录。
+
+## 无法完整交接时
+
+有确切传输限制的宿主可实现 `accepts(request)` 检查完整载荷；返回 `false` 时抛出 `HandoffError`，`state` 为 `not-sent`，允许用户启用回查、切换目标或取消。不会裁剪并重发。已经发送但失败、拒绝、达到限制时，`state` 为 `uncertain`，`cause` 保留原始错误或响应，`actions` 提供核对回放、询问用户或保留未决的选项。取消原样返回 `cancelled`，仍须核对。
+
+## 用回放恢复未决轮次
+
+`send(request, observe, deliveryId)` 的第三个参数是本次投递 ID。支持可靠回执的适配器应保存它与远端轮次的关联。原发送者已停止、`session/load` 成功后，调用 `reconcileReplay(conversation, { target, updates, receipt, shareToolDetails })`（从 `@acp-switch/core/acp` 导入）。`updates` 只收集本次加载的 `session/update`；传入与正常交接相同的授权投影。
+
+`receipt` 由可信适配器提供，包含 `deliveryId`、回放用户消息的 `messageId`、`stopReason` 和完整回放标志 `complete`。只有原目标、原代次、投递 ID、末轮消息、完整输入和 `end_turn` 都吻合才返回 `recovered`。重复调用返回 `no-pending`；其他结果保留未决，不能因没找到消息就重发。ACP v1 不保证这些证据，不能将当前未决 ID 填进未知来源的回执。`examples/standalone/replay-agent.mjs` 的 `_meta` 只用于模拟支持回执的实现。
+
+## 只读回查
+
+`@acp-switch/core/history` 的 `new History(source, authorized)` 绑定一份追加式日志快照，每次调用复查权限。`source` 可用 `MemoryJournal`、只读连接上的 `SqliteHistory` 或自行实现 `HistorySource`（连续、从 1 起的 ID）。`@acp-switch/core/mcp` 提供 `historyServer(history)` 和 `serveHistory(history)`，后者使用标准 stdio。不要将私有数据库交给 Agent 启动的子进程；使用受控服务或仅含获准记录的隔离副本。
+
+`acp_history_list` 和 `acp_history_search` 返回记录 ID，传 `next` 到 `after` 并保留原 `revision` 翻页。`acp_history_read` 的 `field` 选 `text` 或 `detail`，传 `next` 到 `offset` 读到末尾。偏移按 UTF-16 计，分页不拆代理对。搜索是字面匹配，返回每条记录的首个命中位置。
+
+本地 Node 宿主可用 `@acp-switch/core/bridge` 在宿主进程里提供 MCP。每个 ACP 会话单独创建桥接，`source` 必须是构造 `Conversation` 时的同一个实例：
+
+```ts
+import { openHistoryBridge } from '@acp-switch/core/bridge'
+
+const history = await openHistoryBridge(source, isStillAuthorized)
+try {
+  const { sessionId } = await connection.agent.request('session/new', {
+    cwd, mcpServers: [...configuredServers, history.server],
+  })
+  const target = { instance, sessionId, generation }
+  history.bind(target)
+  // 保持桥接直到整个会话结束；每次 prompt 都传同一个 history。
+  await prompt(conversation, { target, history, text, send, shareToolDetails })
+} finally {
+  await history.close()
+}
+```
+
+Agent 启动的是一次性本地 stdio 转发进程，不接收数据库路径。宿主观察 `tools/list` 是否列出了 `acp_history_read`，每轮检查目标、日志来源和授权并更新可读上界。发现工具不表示模型一定使用它。未发现工具或连接已断、且仍获准共享时，详情直接内联。授权失败、错绑和关闭后拒绝投递。撤权时宿主应主动关闭，重连或换代时创建新桥接。仅用于受信任的本机进程，不是对同一系统账户下其他程序的沙箱；不要记录或共享转发端点。
+
+在仓库根目录运行 `pnpm exec turbo run test --filter=@acp-switch/standalone`。`examples/standalone` 使用独立模拟 Agent 和 MCP 子进程，无需安装 DSH。
+
+可选实测：`OPENCODE_BIN=/absolute/path/to/opencode pnpm --filter @acp-switch/standalone test:interop` 使用真实 OpenCode 进程和本地脚本化的模型接口，验证 A → B → 重启 A、回放和每轮实际工具调用。`node examples/standalone/probe.mjs cursor-agent acp` 或 `node examples/standalone/probe.mjs codebuddy --acp` 只探测 ACP 握手、新建与加载，不发模型请求。探测使用临时空目录和隔离 HOME，不复用用户登录配置；要求认证时会停止。
