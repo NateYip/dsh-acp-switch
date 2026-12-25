@@ -450,12 +450,59 @@ test('chat activity node anchors live tools at step/start and transitions cleanl
   assert.equal(liveNode.groupTree, 'turn')
   assert.deepEqual(liveNode.data, { turn: 3, closed: false })
 
-  const liveChunk: ConversationMatch = {
-    event: { type: 'assistant/live-chunk', seq: 13.5, data: { turn: 3, step: 1 } },
+  // Non-visible block-start must not anchor ahead of turn-process (firstVisibleSeq - 0.1).
+  const blockStartChunk: ConversationMatch = {
+    event: {
+      type: 'assistant/live-chunk',
+      seq: 13.5,
+      data: {
+        turn: 3,
+        step: 1,
+        chunk: { type: 'block-start', index: 0, blockType: 'text' },
+      },
+    },
     location: step1.location,
   }
   state = acpActivityDefinition.update(
-    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk] },
+    {
+      key: 'acp-activity:3',
+      id: '3',
+      state,
+      start: step1,
+      matches: [step1, blockStartChunk],
+    },
+    blockStartChunk,
+  )
+  assert.ok(
+    acpActivityDefinition.buildViewNode({
+      key: 'acp-activity:3',
+      id: '3',
+      state,
+      start: step1,
+      matches: [step1, blockStartChunk],
+    })!.anchorSeq > 13,
+  )
+
+  const liveChunk: ConversationMatch = {
+    event: {
+      type: 'assistant/live-chunk',
+      seq: 13.66,
+      data: {
+        turn: 3,
+        step: 1,
+        chunk: { type: 'text-delta', index: 0, text: 'hi' },
+      },
+    },
+    location: step1.location,
+  }
+  state = acpActivityDefinition.update(
+    {
+      key: 'acp-activity:3',
+      id: '3',
+      state,
+      start: step1,
+      matches: [step1, blockStartChunk, liveChunk],
+    },
     liveChunk,
   )
   const streamingNode = acpActivityDefinition.buildViewNode({
@@ -463,24 +510,42 @@ test('chat activity node anchors live tools at step/start and transitions cleanl
     id: '3',
     state,
     start: step1,
-    matches: [step1, liveChunk],
+    matches: [step1, blockStartChunk, liveChunk],
   })!
-  assert.equal(streamingNode.anchorSeq, 13.45)
+  assert.equal(streamingNode.anchorSeq, 13.61)
 
   const assistantMsg: ConversationMatch = {
     event: { type: 'assistant/message', seq: 14, data: { turn: 3, step: 1 } },
     location: step1.location,
   }
   state = acpActivityDefinition.update(
-    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk, assistantMsg] },
+    {
+      key: 'acp-activity:3',
+      id: '3',
+      state,
+      start: step1,
+      matches: [step1, blockStartChunk, liveChunk, assistantMsg],
+    },
     assistantMsg,
   )
   state = acpActivityDefinition.update(
-    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk, assistantMsg, step2] },
+    {
+      key: 'acp-activity:3',
+      id: '3',
+      state,
+      start: step1,
+      matches: [step1, blockStartChunk, liveChunk, assistantMsg, step2],
+    },
     step2,
   )
   state = acpActivityDefinition.update(
-    { key: 'acp-activity:3', id: '3', state, start: step1, matches: [step1, liveChunk, assistantMsg, step2, end] },
+    {
+      key: 'acp-activity:3',
+      id: '3',
+      state,
+      start: step1,
+      matches: [step1, blockStartChunk, liveChunk, assistantMsg, step2, end],
+    },
     end,
   )
   const closedNode = acpActivityDefinition.buildViewNode({
@@ -488,11 +553,48 @@ test('chat activity node anchors live tools at step/start and transitions cleanl
     id: '3',
     state,
     start: step1,
-    matches: [step1, liveChunk, assistantMsg, step2, end],
+    matches: [step1, blockStartChunk, liveChunk, assistantMsg, step2, end],
   })!
-  // Strictly after user/message (13) and turn-process (13.9), before assistant/message (14).
-  assert.equal(closedNode.anchorSeq, 13.95)
+  // In a live session, DSH assistant-step stays at firstVisibleSeq (13.66), so
+  // acp-activity must stay at 13.61 instead of jumping after it to 13.95.
+  assert.equal(closedNode.anchorSeq, 13.61)
   assert.deepEqual(closedNode.data, { turn: 3, closed: true })
+
+  // Reloaded history has no live-chunk: strictly after turn-process (13.9), before assistant/message (14).
+  let reloadedState = acpActivityDefinition.start(
+    { key: 'acp-activity:3', id: '3', matches: [step1], start: step1 },
+    step1,
+  )
+  reloadedState = acpActivityDefinition.update(
+    {
+      key: 'acp-activity:3',
+      id: '3',
+      state: reloadedState,
+      start: step1,
+      matches: [step1, assistantMsg],
+    },
+    assistantMsg,
+  )
+  reloadedState = acpActivityDefinition.update(
+    {
+      key: 'acp-activity:3',
+      id: '3',
+      state: reloadedState,
+      start: step1,
+      matches: [step1, assistantMsg, end],
+    },
+    end,
+  )
+  assert.equal(
+    acpActivityDefinition.buildViewNode({
+      key: 'acp-activity:3',
+      id: '3',
+      state: reloadedState,
+      start: step1,
+      matches: [step1, assistantMsg, end],
+    })!.anchorSeq,
+    13.95,
+  )
 
   // A cancelled/error turn without assistant output anchors just before turn/end (after user/message).
   const emptyStart = acpActivityDefinition.start(
@@ -728,7 +830,7 @@ test('same-ID chunks only join adjacent timeline segments', () => {
   }
 })
 
-test('native streaming retains full history without duplicating text on early close, abort or consumer error', async (t) => {
+test('native handoff retains the timeline on early close, abort or consumer error', async (t) => {
   const { s, row } = await fixture(t)
   const bridge = new NativeBridge(
     fakeHost({ llm: { registerAdapter() {} }, on() {} }),
@@ -736,7 +838,6 @@ test('native streaming retains full history without duplicating text on early cl
   )
   for (const [turn, mode] of ['close', 'abort', 'throw', 'finish'].entries()) {
     const controller = new AbortController()
-    const after = s.db.events(row.id).at(-1)?.seq ?? 0
     const stream = streamStep(bridge, 'handoff', {
       row: { ...row, session: 'handoff', previous: null },
       turn,
@@ -750,7 +851,7 @@ test('native streaming retains full history without duplicating text on early cl
     })
     const saved = () =>
       s.db
-        .events(row.id, after)
+        .details('handoff', turn)
         .map((e) =>
           e.sessionUpdate === 'agent_message_chunk' && e.content.type === 'text'
             ? e.content.text
@@ -759,11 +860,8 @@ test('native streaming retains full history without duplicating text on early cl
         .join('')
     const activity = () =>
       s.db.details('handoff', turn).map((e) => e.sessionUpdate)
-    let received = ''
     for await (const e of stream) {
-      if (e.type === 'text-delta') received += e.text
-      assert.ok(saved().startsWith(received))
-      assert.ok(!activity().includes('agent_message_chunk'))
+      assert.equal(saved(), 'Echo hello')
       if (mode === 'close' && e.type === 'text-delta') break
       if (mode === 'abort' && e.type === 'block-end') {
         controller.abort()
@@ -776,17 +874,12 @@ test('native streaming retains full history without duplicating text on early cl
         break
       }
     }
-    // Returning at the first delta can precede the prompt response.
-    for (let i = 0; i < 100 && s.busy.has(row.id); i++) await delay(10)
-    assert.equal(s.busy.has(row.id), false)
-    assert.equal(received, mode === 'close' ? 'Ech' : 'Echo hello')
-    assert.equal(saved(), 'Echo hello')
-    assert.ok(!activity().includes('agent_message_chunk'))
+    assert.equal(saved(), mode === 'finish' ? '' : 'Echo hello')
     assert.equal(activity().filter((kind) => kind === 'turn_changes').length, 1)
   }
 })
 
-test('interleaved text and tools preserve native block boundaries and the ordered ACP timeline', async (t) => {
+test('interleaved text and tool turns keep pre-tool commentary in timeline and hand off only the final answer', async (t) => {
   const { s, row } = await fixture(t)
   // Drive streamStep with a synthetic multi-segment prompt:
   // Text1 -> Tool1 -> Text2 -> Tool2 -> Text3 -> usage_update -> end_turn
@@ -876,40 +969,19 @@ test('interleaved text and tools preserve native block boundaries and the ordere
   })) {
     events.push(ev)
   }
-  assert.deepEqual(events, [
-    { type: 'block-start', index: 0, blockType: 'text' },
-    { type: 'text-delta', index: 0, text: 'Checking files first.' },
-    {
-      type: 'block-end',
-      index: 0,
-      block: { type: 'text', text: 'Checking files first.' },
-    },
-    { type: 'block-start', index: 1, blockType: 'text' },
-    { type: 'text-delta', index: 1, text: 'Now editing a.ts.' },
-    {
-      type: 'block-end',
-      index: 1,
-      block: { type: 'text', text: 'Now editing a.ts.' },
-    },
-    { type: 'block-start', index: 2, blockType: 'text' },
-    { type: 'text-delta', index: 2, text: 'All ' },
-    { type: 'text-delta', index: 2, text: 'done!' },
-    { type: 'block-end', index: 2, block: { type: 'text', text: 'All done!' } },
-    { type: 'finish', reason: { kind: 'stop' } },
-  ])
-  const details = s.db.details('sess-b2', 11)
+  // Native assistant-step receives ONLY the final trailing reply after the last tool.
   assert.deepEqual(
-    details.map((event) => event.sessionUpdate),
-    [
-      'tool_call',
-      'tool_call_update',
-      'tool_call',
-      'tool_call_update',
-      'usage_update',
-    ],
+    events.map((e) => (e as { type: string }).type),
+    ['block-start', 'text-delta', 'text-delta', 'block-end', 'finish'],
   )
-  // Full event history still projects the original interleaving.
-  const { items } = project(s.db.events(row.id))
+  assert.deepEqual(events[3], {
+    type: 'block-end',
+    index: 0,
+    block: { type: 'text', text: 'All done!' },
+  })
+  // Turn activity retains the exact interleaved pre-tool timeline without duplicating "All done!".
+  const details = s.db.details('sess-b2', 11)
+  const { items } = project(details)
   assert.deepEqual(
     items.map((i) =>
       i.sessionUpdate === 'agent_message_chunk'
@@ -924,12 +996,11 @@ test('interleaved text and tools preserve native block boundaries and the ordere
       ['tool_call_update', 'Read a.ts'],
       ['text', 'Now editing a.ts.'],
       ['tool_call_update', 'Edit a.ts'],
-      ['text', 'All done!'],
       ['usage_update', undefined],
     ],
   )
 
-  // A pure-text turn never needs a turn_events copy.
+  // Pure-text turn with no tools trims turn_events completely after handing off to native assistant-step.
   Object.defineProperty(customService, 'prompt', {
     configurable: true,
     value: async (

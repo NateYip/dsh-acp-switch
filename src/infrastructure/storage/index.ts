@@ -341,6 +341,27 @@ export class Storage extends AgentStore {
     ).get(id ?? null, agent ?? null, cwd ?? null, sid ?? null)?.session as
       string | undefined
   }
+  trimTurnActivity(session: string, turn: number, seqs: readonly number[]) {
+    if (!seqs.length) return
+    let latest: number | undefined
+    this.transaction(() => {
+      const del = this.prepare(
+        'DELETE FROM turn_events WHERE session=? AND turn=? AND seq=?',
+      )
+      for (const seq of seqs) del.run(session, turn, seq)
+      const row = this.prepare(
+        'SELECT MAX(seq) AS latest FROM turn_events WHERE session=? AND turn=?',
+      ).get(session, turn) as { latest: number | null } | undefined
+      if (row?.latest != null) latest = Number(row.latest)
+    })
+    this.live.emit('frame', {
+      type: 'trim',
+      session,
+      turn,
+      seqs: [...seqs],
+      latest,
+    })
+  }
   recordActivity(
     chat: string,
     event: Event,

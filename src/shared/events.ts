@@ -105,6 +105,13 @@ export type LiveFrame =
       childSeq?: number
       event: StoredEvent
     }
+  | {
+      type: 'trim'
+      session: string
+      turn: number
+      seqs: number[]
+      latest?: number
+    }
 export type Publish = (event: Event, seq: number) => void
 export type Answer = {
   answer: string
