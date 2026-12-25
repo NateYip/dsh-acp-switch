@@ -1,4 +1,8 @@
-import { History } from '@acp-switch/core/history'
+import {
+  History,
+  HistoryError,
+  historyErrorText,
+} from '@acp-switch/core/history'
 import { historyInputs } from '@acp-switch/core/mcp'
 import { z } from 'zod'
 import { planHandoff } from './context-handoff.js'
@@ -48,17 +52,24 @@ export function historyTools(bridge: NativeBridge) {
       ) {
         signal.throwIfAborted()
         try {
-          if (!agent || !agent.session.deriveMessages) throw new Error()
+          if (!agent) throw new HistoryError('HISTORY_ACCESS_DENIED')
           const session = agent.id
-          const cwd = localRoot(bridge.ctx, agent)
-          const authorized = () =>
+          const active = () =>
             !signal.aborted &&
-            bridge.syncSwitchContext() &&
             agent.session.header?.origin !== 'subagent' &&
             bridge.ctx.agents.get(session) === agent &&
-            !bridge.current(session) &&
+            !bridge.current(session)
+          if (!active()) throw new HistoryError('HISTORY_ACCESS_DENIED')
+          if (!bridge.syncSwitchContext())
+            throw new HistoryError('HISTORY_SYNC_DISABLED')
+          if (!agent.session.deriveMessages)
+            throw new HistoryError('HISTORY_UNAVAILABLE')
+          const cwd = localRoot(bridge.ctx, agent)
+          const authorized = () =>
+            active() &&
+            bridge.syncSwitchContext() &&
             localRoot(bridge.ctx, agent) === cwd
-          if (!authorized()) throw new Error()
+          const detailsEnabled = bridge.shareToolDetails()
           // deriveMessages applies DSH compaction, deletion and surface rules.
           // Do not expose the underlying raw event log or accept a session ID.
           const { timeline } = planHandoff({
@@ -66,19 +77,24 @@ export function historyTools(bridge: NativeBridge) {
             currentInputCount: 0,
             enabled: true,
             mark: null,
-            details: bridge.shareToolDetails(),
+            details: detailsEnabled,
             activity: (id) => bridge.db.handoffActivity(session, id, cwd),
           })
           const history = new History(
             {
+              detailsEnabled,
               revision: () => timeline.length,
               read: (after, limit) => timeline.slice(after, after + limit),
             },
             authorized,
           )
           return JSON.stringify(lookup(history, name, args))
-        } catch {
-          throw new Error('History unavailable or access denied.')
+        } catch (error) {
+          if (error instanceof z.ZodError)
+            throw new Error(
+              'Invalid history arguments. Check the tool input schema.',
+            )
+          throw new Error(historyErrorText(error))
         }
       },
     }),

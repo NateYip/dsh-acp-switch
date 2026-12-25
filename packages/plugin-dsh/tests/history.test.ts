@@ -124,10 +124,12 @@ test('DSH binds A → B → A: stdio reads complete output and diff, native sear
   assert.match(prompt, /acp_history_read id=\d+ field=detail/)
   assert.match(prompt, /ACP · second/)
   assert.doesNotMatch(prompt, /BUILD_FAILED|ACP · first|read history/)
-  await assert.rejects(call('list', {}))
+  await assert.rejects(call('list', {}), /HISTORY_ACCESS_DENIED/)
   await bridge.bind({ session })
   const search = () => call('search', { query: 'BUILD_FAILED' })
   const hits = await search()
+  assert.equal(hits.detailsEnabled, true)
+  await assert.rejects(call('read', { id: 1, field: 'detail' }), /NO_DETAIL/)
   assert.equal(hits.items.length, 2)
   assert.equal(hits.items[0].match.field, 'detail')
   const id = hits.items[0].id
@@ -141,19 +143,26 @@ test('DSH binds A → B → A: stdio reads complete output and diff, native sear
   assert.ok(full.includes(expected))
   await assert.rejects(call('read', { id, session: 'other' }))
   prefs.details = false
-  await assert.rejects(call('read', { id, field: 'detail' }))
-  assert.equal((await search()).items.length, 0)
+  await assert.rejects(
+    call('read', { id, field: 'detail' }),
+    /DETAIL_SHARING_DISABLED/,
+  )
+  const hidden = await search()
+  assert.equal(hidden.detailsEnabled, false)
+  assert.match(hidden.detailHint, /sharing is off/)
+  assert.equal(hidden.items.length, 0)
   prefs.details = true
+  assert.equal((await search()).items.length, 2)
   prefs.cwd = join(prefs.cwd, 'other')
   assert.equal((await search()).items.length, 0)
   prefs.cwd = first.row.cwd
   messages.splice(0, 2)
   assert.equal((await search()).items.length, 1)
   owner.session.header.origin = 'subagent'
-  await assert.rejects(search())
+  await assert.rejects(search(), /HISTORY_ACCESS_DENIED/)
   owner.session.header.origin = 'root'
   prefs.sync = false
-  await assert.rejects(search())
+  await assert.rejects(search(), /HISTORY_SYNC_DISABLED/)
 })
 
 test('native → ACP without MCP discovery inlines authorized output only, skipping history recursion and hidden data', async (t) => {
@@ -198,7 +207,7 @@ test('native → ACP without MCP discovery inlines authorized output only, skipp
   assert.doesNotMatch(reply, /secret|private|recursive|orphan|acp_history_read/)
 })
 
-test('tool identity, plan and compaction status are public; terminal and file snapshots require opt-in', () => {
+test('turning off tool details hides terminal and file snapshots but retains tool, plan and compaction status', () => {
   const events: Event[] = [
     {
       sessionUpdate: 'plan_update',
@@ -330,16 +339,33 @@ test('live sessions sharing a process have independent MCP grants; idle, revoked
     await client.connect(new StdioClientTransport({ command, args }))
     t.after(() => client.close())
     await client.listTools()
-    const read = () =>
-      client.callTool({ name: 'acp_history_read', arguments: { id: 1 } })
-    const start = (text = sid) =>
+    const read = (field = 'text') =>
+      client.callTool({ name: 'acp_history_read', arguments: { id: 1, field } })
+    const start = (text = sid, detailsEnabled = true) =>
       history.begin({
         session: sid,
+        detailsEnabled,
         timeline: [{ speaker: 'user', text }],
         authorized: () => allowed,
         render: () => undefined,
       })
-    assert.equal((await read()).isError, true)
+    const inactive = await read()
+    assert.equal(inactive.isError, true)
+    assert.match(JSON.stringify(inactive), /HISTORY_INACTIVE/)
+    assert.equal(start(), 1)
+    assert.match(JSON.stringify(await read('detail')), /NO_DETAIL/)
+    history.end()
+    assert.equal(start(sid, false), 1)
+    const list = await client.callTool({
+      name: 'acp_history_list',
+      arguments: {},
+    })
+    assert.match(JSON.stringify(list), /sharing is off/)
+    assert.match(
+      JSON.stringify(await read('detail')),
+      /DETAIL_SHARING_DISABLED/,
+    )
+    history.end()
     assert.equal(start(), 1)
     return { read, start, history }
   }

@@ -21,9 +21,39 @@ interface Item {
   match?: { field: 'text' | 'detail'; offset: number }
 }
 
+const messages = {
+  DETAIL_SHARING_DISABLED:
+    'Tool detail sharing is off. Outputs are hidden, not necessarily missing. Ask the user to enable tool detail sharing in settings and retry in a new turn.',
+  NO_DETAIL:
+    'This record has no readable detail. Check other updates for the same tool call with acp_history_list and select a record with hasDetail=true.',
+  HISTORY_ACCESS_DENIED:
+    'History access denied. Only the active, authorized session can read history. Check context sync and the current session.',
+  HISTORY_INACTIVE:
+    'No active history grant for this turn. Check context sync and retry from the current session in a new turn.',
+  HISTORY_SYNC_DISABLED:
+    'Context sync is off. Ask the user to enable it in settings before querying history.',
+  INVALID_HISTORY_RANGE:
+    'Invalid history ID, page or offset. List the current records and use the returned IDs and pagination cursors.',
+  HISTORY_UNAVAILABLE:
+    'History snapshot unavailable. Refresh the history list and retry.',
+}
+
+export class HistoryError extends Error {
+  constructor(readonly code: keyof typeof messages) {
+    super(`${code}: ${messages[code]}`)
+  }
+}
+
+// Only known, fixed messages may cross a tool boundary. Never echo provider errors.
+export function historyErrorText(error: unknown) {
+  const code =
+    error instanceof HistoryError ? error.code : 'HISTORY_UNAVAILABLE'
+  return `${code}: ${messages[code]}`
+}
+
 function check(value: number, min: number, max: number) {
   if (!Number.isSafeInteger(value) || value < min || value > max)
-    throw new RangeError('Invalid history range')
+    throw new HistoryError('INVALID_HISTORY_RANGE')
 }
 
 // Cursors are UTF-16 offsets, but a page must never split a surrogate pair.
@@ -44,7 +74,8 @@ export class History {
   }
 
   private ensureAccess() {
-    if (this.authorized() !== true) throw new Error('History access denied')
+    if (this.authorized() !== true)
+      throw new HistoryError('HISTORY_ACCESS_DENIED')
   }
 
   list(page: Page = {}) {
@@ -64,6 +95,7 @@ export class History {
     check(revision, 0, this.revision)
     check(after, 0, revision)
     check(limit, 1, 100)
+    const detailsEnabled = this.source.detailsEnabled
     const items: Item[] = []
     let id = after
     while (id < revision && items.length < limit) {
@@ -73,8 +105,10 @@ export class History {
         query ? 32 : limit - items.length,
       )
       const batch = this.source.read(id, count)
-      if (!batch.length) throw new Error('History snapshot unavailable')
-      for (const { speaker, text, detail } of batch) {
+      if (!batch.length) throw new HistoryError('HISTORY_UNAVAILABLE')
+      for (const entry of batch) {
+        const { speaker, text } = entry
+        const detail = detailsEnabled === false ? undefined : entry.detail
         id++
         const item: Item = { id, speaker, hasDetail: detail !== undefined }
         if (query) {
@@ -92,6 +126,10 @@ export class History {
     }
     return {
       revision,
+      ...(detailsEnabled !== undefined ? { detailsEnabled } : {}),
+      ...(detailsEnabled === false
+        ? { detailHint: messages.DETAIL_SHARING_DISABLED }
+        : {}),
       items,
       next: id < revision ? id : undefined,
     }
@@ -102,11 +140,15 @@ export class History {
     check(id, 1, this.revision)
     check(limit, 1, 32768)
     if (field !== 'text' && field !== 'detail') throw new Error('Unknown field')
-    const value = this.source.read(id - 1, 1)[0]?.[field]
-    if (value === undefined) throw new Error('History field unavailable')
+    if (field === 'detail' && this.source.detailsEnabled === false)
+      throw new HistoryError('DETAIL_SHARING_DISABLED')
+    const entry = this.source.read(id - 1, 1)[0]
+    if (!entry) throw new HistoryError('HISTORY_UNAVAILABLE')
+    const value = entry[field]
+    if (value === undefined) throw new HistoryError('NO_DETAIL')
     check(offset, 0, value.length)
     if (splitsPair(value, offset))
-      throw new RangeError('Invalid character boundary')
+      throw new HistoryError('INVALID_HISTORY_RANGE')
     let end = Math.min(offset + limit, value.length)
     if (splitsPair(value, end)) end++
     return {

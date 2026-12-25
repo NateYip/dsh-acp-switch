@@ -67,6 +67,8 @@ export function projectEntry(
 }
 
 export interface HistorySource {
+  /** Optional host policy. False hides details even when the source retains them. */
+  readonly detailsEnabled?: boolean
   revision(): number
   read(after: number, limit: number): readonly Entry[]
 }

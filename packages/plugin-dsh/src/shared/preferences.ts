@@ -20,7 +20,7 @@ export const defaults: Preferences = {
   showChildren: true,
   showUsage: true,
   syncSwitchContext: true,
-  shareToolDetails: false,
+  shareToolDetails: true,
   idleReleaseMinutes: 15,
   gatewayPort: 39100,
 }

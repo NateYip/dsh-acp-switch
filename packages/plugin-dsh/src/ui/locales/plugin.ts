@@ -45,7 +45,7 @@ export const zh = {
   'plugin.syncSwitchContext': '切换 Agent 时自动同步缺失的对话上下文',
   'plugin.shareToolDetails': '允许回查工具输出、终端日志和文件差异',
   'plugin.shareToolDetailsHint':
-    '仅在自动同步时生效。历史输出可能含敏感信息；目标 Agent 未连接回查工具时，获准的详情将随缺失对话全文发送。',
+    '默认开启，仅在自动同步时生效。历史输出可能含敏感信息；回查工具不可用时，缺失轮次的详情会全文发送给目标 Agent。可随时关闭，已发送的内容无法收回。',
   'plugin.idle': '空闲进程回收时间（分钟）',
   'plugin.idleHint':
     '默认 15 分钟，填 0 关闭。运行中或等待审批、登录时不会回收。',
@@ -111,7 +111,7 @@ export const en = {
     'Sync missed conversation context when switching agents',
   'plugin.shareToolDetails': 'Share tool output, terminal logs and file diffs',
   'plugin.shareToolDetailsHint':
-    'Requires context sync. History can contain sensitive data. If the agent has no connected history tool, authorized details are sent in full with missed messages.',
+    'On by default with context sync. History may contain sensitive data. Without a working history tool, missed details are sent in full. Turning this off cannot recall data already sent.',
   'plugin.idle': 'Release idle agent processes after (minutes)',
   'plugin.idleHint':
     'Default: 15 minutes. Set to 0 to disable. Active tasks, approvals and sign-ins keep agents running.',

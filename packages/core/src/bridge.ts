@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { targetKey, type AcpTarget } from './acp.js'
-import { History } from './history.js'
+import { History, HistoryError } from './history.js'
 import type { HistorySource } from './index.js'
 import { historyServer } from './mcp.js'
 
@@ -39,7 +39,7 @@ export async function openHistoryBridge(
   let history: History | undefined
   function current() {
     if (!history || (options.active && !options.active()))
-      throw new Error('Inactive history')
+      throw new HistoryError('HISTORY_INACTIVE')
     return history
   }
   const mcp = historyServer({

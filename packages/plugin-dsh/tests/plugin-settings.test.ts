@@ -6,12 +6,34 @@ import { join } from 'node:path'
 import { fakeHost } from './fixture.js'
 import { NativeBridge } from '../src/host/bridge.js'
 import { registerRpc } from '../src/host/rpc.js'
+import { Config, createPreferences } from '../src/host/preferences.js'
 import type { SignalHandler } from '../src/host/dsh.js'
 import { Service } from '../src/core/service.js'
 import { defaults } from '../src/shared/preferences.js'
 import type { Rpc, Results } from '../src/shared/contracts.js'
 import { channel, rpcError } from '../src/ui/api/channel.js'
 import type { UiContext } from '../src/ui/types.js'
+
+test('tool details default to on and an explicit opt-out survives reload', async () => {
+  let saved: Record<string, unknown> = {}
+  const prefs = createPreferences(
+    {
+      fiber: { entry: {} },
+      get: () => ({
+        async edit(_, change) {
+          saved = change(saved, {})
+        },
+      }),
+    },
+    Config({}),
+  )
+  assert.equal(prefs.get().shareToolDetails, true)
+  await prefs.save({ ...prefs.get(), shareToolDetails: false }, prefs.get())
+  assert.equal(
+    createPreferences({}, Config(saved)).get().shareToolDetails,
+    false,
+  )
+})
 
 test('root settings work without a session, never launch an agent and share preferences with composers', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'acp-settings-'))

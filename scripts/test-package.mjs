@@ -100,7 +100,7 @@ try {
         dispose = fn()
       },
     },
-    Config({ shareToolDetails: true }),
+    Config({}),
   )
   const call = (method, params) =>
     handle(method, params, AbortSignal.timeout(10000), {

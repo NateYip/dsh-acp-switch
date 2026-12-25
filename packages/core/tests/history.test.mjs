@@ -3,8 +3,31 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { Conversation, MemoryJournal } from '@acp-switch/core'
 import { prompt } from '@acp-switch/core/acp'
-import { History } from '@acp-switch/core/history'
+import { History, historyErrorText } from '@acp-switch/core/history'
 import { SqliteJournal } from '@acp-switch/core/sqlite'
+
+test('disabled details are hidden even when retained, and unknown errors stay private', () => {
+  const source = {
+    detailsEnabled: false,
+    revision: () => 1,
+    read: () => [
+      { speaker: 'Tool', text: 'completed', detail: 'hidden output' },
+    ],
+  }
+  const history = new History(source, () => true)
+  assert.equal(history.list().items[0].hasDetail, false)
+  assert.equal(history.search('hidden output').items.length, 0)
+  assert.equal(history.read({ id: 1 }).text, 'completed')
+  assert.throws(
+    () => history.read({ id: 1, field: 'detail' }),
+    /DETAIL_SHARING_DISABLED/,
+  )
+  assert.throws(() => history.read({ id: 2 }), /INVALID_HISTORY_RANGE/)
+  assert.doesNotMatch(
+    historyErrorText(new Error('private/path.sqlite')),
+    /private|sqlite/,
+  )
+})
 
 for (const storage of ['memory', 'sqlite']) {
   test(`${storage}: fixed snapshot, searchable detail, lossless pages and revocation`, async (t) => {

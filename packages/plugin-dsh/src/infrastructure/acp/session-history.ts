@@ -9,6 +9,7 @@ import { searchPaths } from '../discovery.js'
 
 export interface HistoryGrant {
   session: string
+  detailsEnabled: boolean
   timeline: readonly Entry[]
   authorized(): boolean
   render(revision?: number): string | undefined
@@ -57,6 +58,9 @@ export async function openSessionHistory() {
   let target: AcpTarget
   let closed = false
   const source: HistorySource = {
+    get detailsEnabled() {
+      return grant?.detailsEnabled ?? false
+    },
     revision: () => grant?.timeline.length ?? 0,
     read: (after, limit) => grant?.timeline.slice(after, after + limit) ?? [],
   }

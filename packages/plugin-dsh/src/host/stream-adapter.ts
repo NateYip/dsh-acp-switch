@@ -248,6 +248,7 @@ export async function* streamStep(
       sync && handoff.timeline.length
         ? {
             session,
+            detailsEnabled: details,
             timeline: handoff.timeline,
             authorized,
             render: handoff.render,
