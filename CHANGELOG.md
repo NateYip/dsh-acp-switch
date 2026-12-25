@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.5.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.4.1...v1.5.0) (2026-12-25)
+
+### Features
+
+* **session:** surface live status, manual reconnect and force reset ([f8e00bf](https://github.com/NateYip/dsh-acp-switch/commit/f8e00bf09f17440e663dbe03c6c77c4847eb07e5))
+
+### Bug Fixes
+
+* **stream:** advertise pass-through context window for ACP models ([53e7637](https://github.com/NateYip/dsh-acp-switch/commit/53e7637466b4455b6ed511aed481219a1fffcd7a))
+
 ## [1.4.1](https://github.com/NateYip/dsh-acp-switch/compare/v1.4.0...v1.4.1) (2026-12-25)
 
 ### Bug Fixes
