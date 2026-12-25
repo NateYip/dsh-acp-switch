@@ -8,6 +8,15 @@ import {
   startTurnChanges,
   type TurnChangeTracker,
 } from '../infrastructure/workspace-changes.js'
+// ACP agents own their conversation history and context compaction; DSH never
+// replays its full transcript to ACP, and ACP does not negotiate a context
+// window before the first prompt (usage_update.size is optional and runtime-
+// only). Advertise a pass-through window in resolveModel so DSH's
+// compaction-basic model-switch check neither fails nor compacts DSH history
+// on behalf of ACP, while omitting context in prepareCall so DSH's ContextMeter
+// never displays a fabricated capacity against DSH's local token count.
+const ACP_PASS_THROUGH_CONTEXT_WINDOW = 10_000_000
+
 // A private adapter keeps the native loop responsible for recording turns,
 // streaming deltas and handling its own stop button. Never advertise these
 // session-only routes as global user-selectable models.
@@ -38,11 +47,17 @@ export class Adapter {
     return []
   }
   async resolveModel(provider: string, id: string) {
-    return { provider, id, name: id, inputModalities: ['text', 'image'] }
+    return {
+      provider,
+      id,
+      name: id,
+      inputModalities: ['text', 'image'],
+      context: { contextWindow: ACP_PASS_THROUGH_CONTEXT_WINDOW },
+    }
   }
   async prepareCall(provider: string, id: string) {
     return {
-      model: await this.resolveModel(provider, id),
+      model: { provider, id, name: id, inputModalities: ['text', 'image'] },
       stream: (options: StreamOptions) => this.bridge.stream(options),
     }
   }

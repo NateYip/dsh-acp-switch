@@ -7,7 +7,7 @@ import type { RpcResult } from '../../shared/contracts.js'
 import type { Inputs, State } from '../types.js'
 export type ModelState = Pick<
   State,
-  'config' | 'agents' | 'pending' | 'busy' | 'offline'
+  'config' | 'agents' | 'pending' | 'busy' | 'busyReason' | 'offline'
 > & { selected?: { agent: string; id: string } | null }
 export type ModelBus = Pick<Channel, 'subscribe' | 'refresh'> & {
   get(): ModelState
@@ -98,7 +98,17 @@ function bindDirectory(directory: Directory, bus: ModelBus) {
   }
   async function select(selection: Selection): Promise<RpcResult<void>> {
     const s = bus.get()
-    if (s.pending || s.busy || pending) return failure(t('session.busy'))
+    if (s.pending || s.busy || pending) {
+      const reason =
+        s.busyReason === 'queued'
+          ? t('error.busyQueue')
+          : s.busyReason === 'cancelling'
+            ? t('error.busyCancelling')
+            : s.busyReason === 'external'
+              ? t('error.busyExternal')
+              : t('session.busy')
+      return failure(reason)
+    }
     if (!active || !s.selected || chat !== s.selected.id || s.offline)
       return failure(t('session.changed'))
     if (!s.config || !catalog || !revision)

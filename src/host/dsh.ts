@@ -16,7 +16,8 @@ export interface Agent {
   id: string
   session: { header?: { origin?: string }; sessionId?: string }
   status: string
-  inbox: { nextTurn: unknown[]; nextStep: unknown[] }
+  inbox: { nextTurn: unknown[]; nextStep: unknown[]; clear?(): void }
+  cancel?(cause?: unknown, options?: { keepInbox?: boolean }): void
   model: { current(): Selection | undefined; select(s: Selection): void }
 }
 export interface Attachment {
