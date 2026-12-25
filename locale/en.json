@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "ACP agent switch",
-    "description": "Switch local ACP agents in DSH chat, stream replies and release idle processes. Only run trusted programs; first use may download third-party packages."
+    "description": "Switch local ACP agents in one DSH chat. Visible chat and tool details are shared by default; disable sharing in Preferences. Only run trusted programs. First use may download third-party packages."
   }
 }

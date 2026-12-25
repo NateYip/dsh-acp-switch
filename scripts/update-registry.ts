@@ -89,6 +89,6 @@ const agents = registry.agents
     }
   })
 await writeFile(
-  new URL('../src/registry.json', import.meta.url),
+  new URL('../packages/plugin-dsh/src/registry.json', import.meta.url),
   JSON.stringify({ source, version: registry.version, agents }, null, 2) + '\n',
 )

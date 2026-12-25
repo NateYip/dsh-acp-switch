@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "jsx": "react"
   },
-  "include": ["build.ts", "scripts/**/*.ts", "src/**/*", "tests/**/*.ts"]
+  "include": ["build.ts", "scripts/**/*.ts"]
 }

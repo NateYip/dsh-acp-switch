@@ -1,0 +1,33 @@
+{
+  "name": "@acp-switch/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": "./dist/index.js",
+    "./acp": "./dist/acp.js",
+    "./bridge": "./dist/bridge.js",
+    "./history": "./dist/history.js",
+    "./mcp": "./dist/mcp.js",
+    "./relay": "./dist/relay.js",
+    "./sqlite": "./dist/sqlite.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.15.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  }
+}
