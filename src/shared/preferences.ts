@@ -7,6 +7,7 @@ export const preferenceSchema = z.strictObject({
   follow: z.boolean(),
   showChildren: z.boolean(),
   showUsage: z.boolean(),
+  syncSwitchContext: z.boolean(),
   idleReleaseMinutes: z.number().int().min(0).max(maxIdleMinutes),
   gatewayPort: z.number().int().min(1024).max(65535),
 })
@@ -17,6 +18,7 @@ export const defaults: Preferences = {
   follow: false,
   showChildren: true,
   showUsage: true,
+  syncSwitchContext: true,
   idleReleaseMinutes: 15,
   gatewayPort: 39100,
 }

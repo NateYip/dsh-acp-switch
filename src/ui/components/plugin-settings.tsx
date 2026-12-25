@@ -64,6 +64,7 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
     ['follow', 'settings.openFiles'],
     ['showChildren', 'plugin.children'],
     ['showUsage', 'plugin.usage'],
+    ['syncSwitchContext', 'plugin.syncSwitchContext'],
   ] as const
   return (
     <>
