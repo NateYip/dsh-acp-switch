@@ -399,7 +399,6 @@ function Selector({ bus, updates }: { bus: Channel; updates: Updates }) {
         anchor={
           <Button
             className="acp-picker"
-            variant="toolbar"
             size="sm"
             disabled={s.pending}
             aria-label={s.pending ? label : t('menu.switch', { name: label })}
@@ -453,7 +452,6 @@ function Selector({ bus, updates }: { bus: Channel; updates: Updates }) {
       {selected && (
         <Button
           className="acp-toolbar-icon"
-          variant="toolbar"
           size="sm"
           disabled={s.pending || s.busy}
           aria-label={t('menu.reconnect')}

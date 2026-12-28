@@ -10,22 +10,22 @@
 
 适用 DSH `^0.3.0-rc.4` 或 `0.4.0-alpha.1`。需要可在本机运行的 ACP Agent；从源码构建插件需 Node.js `>=22.15`。
 
-**桌面版**：在 **插件 → 添加插件** 中输入 [`dsh-acp-switch`](https://www.npmjs.com/package/dsh-acp-switch)。**Web 版**可用以下命令：
+**推荐：从 npm 安装。** 桌面版在 **插件 → 添加插件** 中输入 [`dsh-acp-switch`](https://www.npmjs.com/package/dsh-acp-switch)，Web 版执行：
 
 ```sh
 dsh plugin --profile web add dsh-acp-switch
 ```
 
-安装后重新加载插件或重启 DSH。如果包源还未同步，请使用 [GitHub Release](https://github.com/NateYip/dsh-acp-switch/releases/latest) 中的安装命令。
+安装后重新加载插件或重启 DSH。无需先运行 `pnpm add dsh-acp-switch`：它只会给当前项目添加依赖，不会把插件注册到 DSH。若 npm 源暂时不可用，可使用 [最新 GitHub Release](https://github.com/NateYip/dsh-acp-switch/releases/latest) 中的预构建包。
 
 <details>
-<summary>其他安装方式：预构建包、插件索引、本地开发和 Git</summary>
+<summary>其他安装方式：本地压缩包、插件索引、本地开发和 Git</summary>
 
 | 方式 | 操作 |
 | --- | --- |
 | 预构建包 | 下载 Release 附件 `dsh-acp-switch-<版本>.tgz`，执行 `dsh plugin --profile web add "/绝对路径/安装包.tgz"`。不要下载 Source code。安装时仍需联网获取依赖。 |
 | 本地目录 | 先按下方开发说明构建，再执行 `dsh plugin --profile web add ./`，或在**插件 → 添加插件**里选项目根目录。 |
-| Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`（pnpm 11 需先放行构建脚本，再由 `prepare` 构建 `dist/`） |
+| Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`。从源码安装会触发 `prepare` 编译，需要普通可用的 Node.js `>=22.15`；DSH Desktop 的插件安装环境可能无法构建。构建失败时请改用 npm 或预构建包。 |
 | 插件索引 | 在**发现 → 添加索引源**里填 `https://nateyip.github.io/dsh-acp-switch/index.json`，索引来自 [docs/index.json](docs/index.json) |
 
 </details>

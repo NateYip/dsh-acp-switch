@@ -16,7 +16,7 @@ Requires DSH `^0.3.0-rc.4` or `0.4.0-alpha.1` and a local ACP agent. Building fr
 dsh plugin --profile web add dsh-acp-switch
 ```
 
-Reload the plugin or restart DSH. If your registry doesn't have the package yet, use the install command in the [latest GitHub Release](https://github.com/NateYip/dsh-acp-switch/releases/latest).
+Reload the plugin or restart DSH. If npm is unavailable, use the prebuilt archive from the [latest GitHub Release](https://github.com/NateYip/dsh-acp-switch/releases/latest).
 
 <details>
 <summary>Other options: prebuilt archive, plugin index, local development and Git</summary>
@@ -25,7 +25,7 @@ Reload the plugin or restart DSH. If your registry doesn't have the package yet,
 | --- | --- |
 | Prebuilt archive | Download the Release asset `dsh-acp-switch-<version>.tgz` (not **Source code**) and run `dsh plugin --profile web add "/absolute/path/to/package.tgz"`. Installation still downloads dependencies. |
 | Local checkout | Build as described below, then run `dsh plugin --profile web add ./` or choose the repository root under **Plugins → Add plugin**. |
-| Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>` (pnpm 11 needs build-script approval, then `prepare` builds `dist/`) |
+| Git | `git+https://github.com/NateYip/dsh-acp-switch.git#<commit>`. Source installs run `prepare` and need a working Node.js `>=22.15`; the DSH Desktop plugin-install environment may not be able to build. Use npm or the prebuilt archive if the build fails. |
 | Plugin market | Add `https://nateyip.github.io/dsh-acp-switch/index.json` under **Discover → Add index source**; the index is generated from [docs/index.json](../docs/index.json) |
 
 </details>
