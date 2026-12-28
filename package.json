@@ -9,6 +9,22 @@
   },
   "type": "module",
   "description": "Switch local ACP agents in DeepSeek Harness with conversation handoff and read-only tool history.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "acp",
+    "agent-client-protocol",
+    "ai-agents",
+    "coding-agents",
+    "agent-switcher",
+    "context-handoff",
+    "mcp",
+    "cursor",
+    "codex",
+    "codebuddy",
+    "claude-code"
+  ],
   "engines": {
     "node": ">=22.15",
     "dsh": "^0.3.0-rc.4 || ^0.4.0-alpha.1"
@@ -37,6 +53,7 @@
     "README.zh-CN.md",
     "docs/Apache-2.0.txt",
     "docs/xterm-LICENSE.txt",
+    "docs/icons/dsh-acp-switch.png",
     "docs/icons/dsh-acp-switch.svg"
   ],
   "dsh": {
