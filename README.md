@@ -1,29 +1,35 @@
 # DSH ACP Switch
 
-Switch coding agents **in the same DeepSeek Harness chat**. Ask one agent to run a test, let another inspect the failure, then switch back for review. Each agent keeps its own ACP session, sign-in, skills and tools.
+[User guide](https://github.com/NateYip/dsh-acp-switch/blob/master/.github/README.md) · [简体中文](https://github.com/NateYip/dsh-acp-switch/blob/master/README.zh-CN.md) · [Releases](https://github.com/NateYip/dsh-acp-switch/releases/latest)
 
-[English guide](https://github.com/NateYip/dsh-acp-switch/blob/master/.github/README.md) · [简体中文指南](https://github.com/NateYip/dsh-acp-switch/blob/master/README.zh-CN.md) · [Releases](https://github.com/NateYip/dsh-acp-switch/releases/latest)
+DSH ACP Switch is a [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) plugin for switching between the native agent and local [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) agents in one conversation. Each agent retains its own session, authentication and tools.
 
-## Install
+## Installation
 
-In **Plugins → Add plugin**, enter `dsh-acp-switch`. For the Web profile:
+Requires DSH `^0.3.0-rc.4` or `^0.4.0-alpha.1` and a local ACP v1 agent that supports stdio.
+
+**Desktop:** Open **Plugins → Add plugin** and enter `dsh-acp-switch`.
+
+**Web profile:**
 
 ```sh
 dsh plugin --profile web add dsh-acp-switch
 ```
 
-Reload DSH, then choose **DSH native → Add agent** in the composer. Review the launch command before using it. `npx` and `uvx` entries may download third-party software. Requires DSH `^0.3.0-rc.4` or `^0.4.0-alpha.1` and a local [ACP v1](https://agentclientprotocol.com/) stdio agent.
+Reload the plugin and select **DSH native → Add agent** in the composer. Review the launch command before signing in. Agents run with your system permissions, and `npx` or `uvx` may download third-party software.
 
-## What gets shared?
+## Context sharing
 
-On the next message, the selected agent receives missed visible conversation text and tool status. With a connected history MCP server, it can search and read recorded output, logs and diffs in pages. Without it, the plugin includes authorized details of missed turns inline. The receiving agent may reject oversized prompts.
+For example, Cursor can run a test suite and CodeBuddy can inspect the recorded failure without rerunning it. Switch agents after the turn ends, in the same chat and working directory.
 
-**Context sync and tool details are on by default.** Logs and file changes may contain sensitive data. Before switching agents, review **Plugin settings → Preferences**. Turning sharing off cannot recall content already sent.
+**Context sync and tool detail sharing are enabled by default.** The next message includes visible text and tool status the selected agent has missed. The agent can query recorded output, logs and diffs through the read-only `acp-history` MCP server. If history tools are unavailable, permitted details from missed turns are included in full. Large prompts may exceed the agent's context limit.
 
-## 中文速览
+Logs and diffs may contain sensitive data. Review both options in **Plugin settings → Preferences** before switching. Disabling sharing cannot recall data already sent.
 
-在 DSH 的 **插件 → 添加插件** 中输入 `dsh-acp-switch`，重新加载后，从输入框左下角选择 **DSH 原生 → 添加 Agent**。在同一对话中切换 Agent，下一条消息会补齐缺失的可见正文和工具状态。切回原 Agent 时，保留它自己的会话。
+## 中文说明
 
-**自动同步和工具详情共享默认开启。** 回查工具不可用时，缺失轮次中的工具输出、终端日志和文件差异会随对话全文发送。切换前请在 **插件设置 → 通用偏好** 检查共享范围。
+DSH ACP Switch 支持在同一 DeepSeek Harness 对话中切换原生 Agent 与本机 ACP Agent。桌面版在 **插件 → 添加插件** 中输入 `dsh-acp-switch`，Web 版使用上方命令。重新加载插件后，在输入框选择 **DSH 原生 → 添加 Agent**，核对启动命令和来源。
 
-MIT · [Source and support](https://github.com/NateYip/dsh-acp-switch)
+**自动同步与工具详情共享默认开启。** 切换后的下一条消息会附带目标 Agent 尚未收到的可见正文和工具状态。若无法使用历史回查工具，获准共享的工具输出、终端日志和文件差异会随消息全文发送。此类内容可能包含敏感信息，请在 **插件设置 → 通用偏好** 中确认共享范围。已发送的内容无法撤回。
+
+[Source](https://github.com/NateYip/dsh-acp-switch) · [Issue tracker](https://github.com/NateYip/dsh-acp-switch/issues) · [MIT License](https://github.com/NateYip/dsh-acp-switch/blob/master/LICENSE)
