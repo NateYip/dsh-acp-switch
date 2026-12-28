@@ -30,6 +30,7 @@ const children = new Map<string, string>()
 const sessionPrompts = new Map<string, unknown>()
 let seenClientInfo: unknown
 let advertisedV1 = false
+const authStatus = process.env.ACP_TEST_AUTH_STATUS
 const caps = {
   loadSession: true,
   sessionCapabilities: {
@@ -43,7 +44,10 @@ const caps = {
       ? {}
       : { mode: { override: {} } },
   },
-  auth: { logout: {} },
+  auth: {
+    logout: {},
+    ...(authStatus ? { status: {} } : {}),
+  },
   promptCapabilities: { image: true, embeddedContext: true },
   mcpCapabilities: { http: true },
 }
@@ -133,7 +137,16 @@ const fixture = agent({ name: 'test' })
       ],
     }
   })
-  .onRequest('authenticate', () => ({}))
+  .onRequest('authenticate', async ({ client }) => {
+    if (authStatus === 'notification')
+      await client.notify('auth/status_update', { state: 'unauthenticated' })
+    return {}
+  })
+  .onRequest('auth/status', () => {
+    if (authStatus && authStatus !== 'notification' && authStatus !== 'failed')
+      return { state: authStatus }
+    throw RequestError.internalError()
+  })
   .onRequest('logout', () => ({}))
   .onRequest('session/new', async ({ client, params }) => {
     const sessionId = randomUUID()

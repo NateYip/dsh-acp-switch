@@ -104,6 +104,7 @@ export class Link {
   caps: acp.AgentCapabilities = {}
   sc: acp.SessionCapabilities = {}
   auth?: acp.AuthStatusResponse
+  private authRevision = 0
   terminalLoginKey?: string
   private terminalLogin?: TerminalLogin
   get login() {
@@ -258,8 +259,7 @@ exec /bin/sh "$@"
     proc.once('exit', () => this.close())
     const app = client({ name: 'dsh-acp-switch' })
       .onNotification('auth/status_update', ({ params }) => {
-        this.auth = params
-        this.db.changed()
+        this.setAuth(params)
       })
       .onNotification('session/update', ({ params }) =>
         this.update(params.sessionId, params.update),
@@ -383,14 +383,51 @@ exec /bin/sh "$@"
     void this.refreshAuth()
     return this
   }
+  private clearLoginNotice() {
+    if (
+      this.noticeKey === 'error.signedIn' ||
+      this.noticeKey === 'error.loginUnconfirmed'
+    )
+      this.noticeKey = undefined
+  }
+  private setAuth(status: acp.AuthStatusResponse) {
+    this.authRevision++
+    this.auth = status
+    this.clearLoginNotice()
+    this.db.changed()
+  }
   async refreshAuth() {
-    if (!this.caps?.auth?.status) return
-    const prior = this.auth
+    if (!this.caps.auth?.status) return
+    const revision = this.authRevision
     const next = await this.request('auth/status', {}, 8000).catch(() => null)
-    if (next && this.auth === prior && !this.closed) {
-      this.auth = next
-      this.db.changed()
+    if (next && this.authRevision === revision && !this.closed)
+      this.setAuth(next)
+  }
+  async authenticate(methodId: string) {
+    this.clearLoginNotice()
+    // Ignore pre-login queries, but keep notifications sent during authenticate.
+    const revision = ++this.authRevision
+    try {
+      await this.request('authenticate', { methodId })
+    } catch (e) {
+      const code = codeOf(e)
+      if (code === -32000) throw problem('error.loginRejected')
+      if (code === -32800) throw problem('error.loginTimeout')
+      if (typeof code === 'number' && code < 0)
+        throw problem('error.loginRequest', { name: String(code) })
+      throw e
     }
+    if (this.authRevision === revision) this.auth = undefined
+    await this.refreshAuth()
+    check(!this.closed, 'error.closed')
+    const state = this.auth?.state
+    check(state !== 'unauthenticated', 'error.stillSignedOut')
+    // Status is optional: authenticate alone is authoritative without it.
+    const confirmed =
+      !this.caps.auth?.status ||
+      state === 'authenticated' ||
+      state === 'not_required'
+    this.noticeKey = confirmed ? 'error.signedIn' : 'error.loginUnconfirmed'
   }
   request<K extends acp.AgentRequestMethod>(
     method: K,
@@ -700,6 +737,12 @@ exec /bin/sh "$@"
       const opened = await this.startSession(row, mode, sid, options, history)
       history = undefined // the live session now owns the bridge
       return opened
+    } catch (e) {
+      if (codeOf(e) !== -32000) throw e
+      this.clearLoginNotice()
+      throw problem(
+        sid ? 'error.restoreLoginRequired' : 'error.newLoginRequired',
+      )
     } finally {
       await history?.close().catch(() => {})
     }

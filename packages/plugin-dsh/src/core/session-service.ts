@@ -174,11 +174,7 @@ export class SessionService {
           ),
           'error.authMethod',
         )
-        await l.request('authenticate', { methodId: p.methodId })
-        l.auth = undefined
-        await l.refreshAuth()
-        l.noticeKey = 'error.signedIn'
-        return
+        return l.authenticate(p.methodId)
       case 'logout':
         idle()
         check(l.caps.auth?.logout, 'error.logout')
