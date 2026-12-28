@@ -74,7 +74,19 @@ PR 只在 Linux 跑 Node 22/24。`branch-policy` 汇总分支规则、commitlint
 
 ### 可选：启用云端 Gitflow
 
-未配置时，`gitflow.yml` 在 `develop` 推送后只预览，在 `master` 上提示手动收尾。自动化需要给本仓库安装专用 GitHub App，授予 Contents、Pull requests 读写权限，并在发布分支和标签创建规则中允许该 App（不要放宽 `master` 更新权限或 PR 门禁）。设置 Actions secret `RELEASE_APP_PRIVATE_KEY` 和变量 `RELEASE_APP_CLIENT_ID` 后，`develop` 推送自动执行 `release:pr`，`master` 合入自动执行 `release:finish`。普通 `GITHUB_TOKEN` 不用于创建 PR 或标签。
+未配置时，`gitflow.yml` 在 `develop` 推送后只预览，在 `master` 上提示手动收尾。`NPM_TRUSTED_PUBLISHING` 只控制 npm 发布，不会开启 Gitflow。
+
+1. [注册专用 GitHub App](https://github.com/settings/apps/new)，关闭 Webhook，仅授予仓库 Contents、Pull requests 读写权限，安装时仅选择本仓库。
+2. 在仓库 Rulesets 中，仅允许 App 创建 `release/*` 分支和 `v*` 标签。若创建、修改、删除在同一个规则集中，先保留独立的修改和删除保护，再单独配置创建权限。不要让 App 绕过 `master` 更新限制、PR 或 CI 门禁。
+3. 在 App 页面生成私钥，先将 PEM 保存到仓库 Actions secret `RELEASE_APP_PRIVATE_KEY`，再设置 Actions 变量 `RELEASE_APP_CLIENT_ID`（使用 Client ID，不是 App ID）。不要提交私钥或将其粘贴到聊天中。
+
+```sh
+gh secret set RELEASE_APP_PRIVATE_KEY < /path/to/release-app.pem
+gh variable set RELEASE_APP_CLIENT_ID --body '<Client ID>'
+gh workflow run gitflow.yml --ref develop
+```
+
+启用后，`develop` 推送自动执行 `release:pr`，没有可发布的提交时不升版。发布 PR 仍需 owner 确认后合入 `master`，随后自动执行 `release:finish`，创建标签、GitHub Release 和回合并 PR。移除 `RELEASE_APP_CLIENT_ID` 可恢复预览模式。
 
 ### GitHub Release 预构建包
 
@@ -101,7 +113,9 @@ pnpm publish "./$file" --access public --registry=https://registry.npmjs.org/ &&
 pnpm run test:package --published
 ```
 
-之后在 npm 包设置中配置 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)：GitHub Actions，仓库 `NateYip/dsh-acp-switch`，文件名 `publish.yml`，不指定 environment。最后将 Actions 变量 `NPM_TRUSTED_PUBLISHING` 设为 `true`。发布稳定 GitHub Release 后，工作流校验当前 master、最新正式 Release、标签与版本，构建和测试一次，仅发布作业持有 OIDC 权限，使用 pnpm 发布同一 tarball，再核对 SHA-512 并从公共仓库安装验证。可从 `master` 重试 `gh workflow run publish.yml --ref master`；已存在的版本只校验，不覆盖。
+之后在 npm 包设置中配置 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)：GitHub Actions，仓库 `NateYip/dsh-acp-switch`，文件名 `publish.yml`，不指定 environment，允许 `npm publish`。最后将 Actions 变量 `NPM_TRUSTED_PUBLISHING` 设为 `true`。发布稳定 GitHub Release 后，工作流校验当前 master、最新正式 Release、标签与版本，构建和测试一次，仅发布作业持有 OIDC 权限，使用 pnpm 发布同一 tarball，再核对 SHA-512 并从公共仓库安装验证。
+
+发布作业超时为 15 分钟。npm 接受发布后最多等待 10 分钟，每 15 秒查询一次版本元数据，不重复提交发布。若超时，先确认 `npm view dsh-acp-switch@<版本> version --registry=https://registry.npmjs.org/` 已能查到版本，再从 `master` 重试 `gh workflow run publish.yml --ref master`；已存在的版本只校验，不覆盖。
 
 ## Hotfix
 
