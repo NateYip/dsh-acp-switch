@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.1](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.0...v1.7.1) (2026-12-28)
+
+### Bug Fixes
+
+* **ui:** 修复浅色主题下 Agent 切换和重连按钮的深灰色背景 ([b322f9b](https://github.com/NateYip/dsh-acp-switch/commit/b322f9bdeb0c787be3f33ceff4bd409eb18db67f))
+
 ## [1.7.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.6.0...v1.7.0) (2026-12-25)
 
 ### Features
