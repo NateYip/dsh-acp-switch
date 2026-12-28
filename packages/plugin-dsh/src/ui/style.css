@@ -22,6 +22,10 @@
   max-width: 170px;
   height: 28px;
 }
+.acp-toolbar-group .acp-picker[aria-expanded='true']:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
 .acp-picker > .acp-picker-label,
 .acp-cut {
   display: block;
