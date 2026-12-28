@@ -16,6 +16,103 @@ import type { Input } from '../src/shared/events.js'
 import type { Params } from '../src/shared/contracts.js'
 import { fixture, fakeHost } from './fixture.js'
 
+test('sign-in without status support sends only authenticate', async (t) => {
+  const { s, a, cwd, call } = await fixture(t)
+  const link = s.link(a.id, cwd)
+  const requests = t.mock.method(link, 'request')
+  await call('login', { methodId: 'login' })
+  assert.equal(link.noticeKey, 'error.signedIn')
+  assert.deepEqual(
+    requests.mock.calls.map((c) => c.arguments[0]),
+    ['authenticate'],
+  )
+  assert.equal(s.link(a.id, cwd, false), link)
+  assert.equal(s.db.list().length, 1)
+})
+
+for (const [status, notice] of [
+  ['authenticated', 'error.signedIn'],
+  ['not_required', 'error.signedIn'],
+  ['unknown', 'error.loginUnconfirmed'],
+  ['failed', 'error.loginUnconfirmed'],
+  ['unauthenticated', undefined],
+  ['notification', undefined],
+] as const) {
+  test(`sign-in with auth/status: ${status}`, async (t) => {
+    const { s, a, cwd, call } = await fixture(t, {
+      env: { ACP_TEST_AUTH_STATUS: status },
+    })
+    const link = s.link(a.id, cwd)
+    const login = call('login', { methodId: 'login' })
+    if (notice) await login
+    else {
+      await assert.rejects(login, { code: 'acp/stillSignedOut' })
+      assert.equal(link.auth?.state, 'unauthenticated')
+    }
+    assert.equal(link.noticeKey, notice)
+  })
+}
+
+test('RPC distinguishes sign-in, creation and restoration errors without retrying', async (t) => {
+  const { s, a, cwd, call } = await fixture(t)
+  let handle!: SignalHandler
+  const host = fakeHost({
+    on() {},
+    llm: { registerAdapter() {} },
+    connection: { rpc: { handle: (_, h) => (handle = h) } },
+  })
+  t.after(
+    registerRpc(host, new NativeBridge(host, s), async () => undefined, {
+      get: () => defaults,
+      async save() {},
+    }),
+  )
+  const link = s.link(a.id, cwd)
+  await call('login', { methodId: 'login' })
+  let code = -32000
+  const request = t.mock.method(link, 'request', async () => {
+    throw Object.assign(Error('private agent details'), { code })
+  })
+  const failure = async (method: string, params: object, expected: string) => {
+    const result = await handle(
+      method,
+      { agent: a.id, cwd, ...params },
+      AbortSignal.timeout(2000),
+      { principal: { kind: 'owner' } },
+    )
+    assert(!result.ok)
+    assert.equal(result.error.code, `acp/${expected}`)
+    assert.match(result.error.message, /断开连接/)
+    assert.doesNotMatch(JSON.stringify(result), /private agent details/)
+  }
+  await failure('new', {}, 'newLoginRequired')
+  assert.equal(link.noticeKey, undefined)
+  for (const mode of ['load', 'resume'])
+    await failure('open', { sid: 'remote', mode }, 'restoreLoginRequired')
+  await failure('login', { methodId: 'login' }, 'loginRejected')
+  code = -32800
+  await failure('login', { methodId: 'login' }, 'loginTimeout')
+  code = -32603
+  await failure('login', { methodId: 'login' }, 'loginRequest')
+  assert.deepEqual(
+    request.mock.calls.map((c) => c.arguments[0]),
+    [
+      'session/new',
+      'session/load',
+      'session/resume',
+      'authenticate',
+      'authenticate',
+      'authenticate',
+    ],
+  )
+  assert.equal(s.link(a.id, cwd, false), link)
+  request.mock.restore()
+  await call('disconnect')
+  await call('connect')
+  assert.notEqual(s.link(a.id, cwd, false), link)
+  await call('new')
+})
+
 test('stdio, authentication, tool diff, persisted drafts and restart recovery', async (t) => {
   const { s, call, id, cwd } = await fixture(t, {
     additionalDirectories: [tmpdir()],

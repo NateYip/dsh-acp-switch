@@ -192,11 +192,7 @@ function Auth({ a, bus, s }: Props & { a: Agent }) {
               variant="outline"
               size="sm"
               disabled={s.pending}
-              onClick={() =>
-                bus.run('login', { methodId: m.id }, () =>
-                  bus.update({ message: () => t('settings.loginSuccess') }),
-                )
-              }
+              onClick={() => bus.run('login', { methodId: m.id })}
             >
               {t('settings.login')}
             </Button>
@@ -555,6 +551,10 @@ export function Manage({ s, bus }: Props) {
       </div>
     )
   const current = s.selected?.agent === a.id ? s.selected : null
+  const noticeKey =
+    s.noticeKey === 'error.signedIn' && !current
+      ? 'settings.loginSuccess'
+      : s.noticeKey
   const disabled = s.pending || s.busy
   const caps = s.info?.agentCapabilities
   const bind = (extra: Bind) =>
@@ -635,9 +635,9 @@ export function Manage({ s, bus }: Props) {
         <code>{formatCommand(a)}</code>
         <small>{s.cwd}</small>
       </div>
-      {(s.message || s.noticeKey || s.notice) && (
+      {(s.message || noticeKey || s.notice) && (
         <small role="status">
-          {display(s.message) || (s.noticeKey ? t(s.noticeKey) : s.notice)}
+          {display(s.message) || (noticeKey ? t(noticeKey) : s.notice)}
         </small>
       )}
       <div className="acp-actions">
