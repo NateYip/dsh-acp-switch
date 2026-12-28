@@ -1,6 +1,6 @@
 # DSH ACP Switch
 
-[User guide](https://github.com/NateYip/dsh-acp-switch/blob/master/.github/README.md) · [简体中文](https://github.com/NateYip/dsh-acp-switch/blob/master/README.zh-CN.md) · [Releases](https://github.com/NateYip/dsh-acp-switch/releases/latest)
+[User guide](https://github.com/NateYip/dsh-acp-switch/blob/master/.github/README.md) · [简体中文](https://github.com/NateYip/dsh-acp-switch/blob/master/README_zh-CN.md) · [Releases](https://github.com/NateYip/dsh-acp-switch/releases/latest)
 
 DSH ACP Switch is a [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) plugin for switching between the native agent and local [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) agents in one conversation. Each agent retains its own session, authentication and tools.
 

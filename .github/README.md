@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/dsh-acp-switch)](https://www.npmjs.com/package/dsh-acp-switch)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](../LICENSE)
 
-English · [简体中文](../README.zh-CN.md) · [Releases](https://github.com/NateYip/dsh-acp-switch/releases/latest) · [SDK](../packages/core/README.md) · [Contributing](../CONTRIBUTING.md)
+English · [简体中文](../README_zh-CN.md) · [Releases](https://github.com/NateYip/dsh-acp-switch/releases/latest) · [SDK](../packages/core/README.md) · [Contributing](../CONTRIBUTING.md)
 
 DSH ACP Switch is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/DeepSeek-Harness) plugin for switching between the native agent and local [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) agents in a single conversation.
 
@@ -174,7 +174,7 @@ React and the UI primitives are provided by the running DSH, not installed here.
 
 Report bugs in the [issue tracker](https://github.com/NateYip/dsh-acp-switch/issues). Include the DSH version, agent and steps to reproduce. Remove credentials and sensitive logs before posting. See [CONTRIBUTING.md](../CONTRIBUTING.md) (Chinese) for Gitflow and release policy.
 
-Before opening a PR, run `pnpm run typecheck`, `pnpm test` and `pnpm run build`. Keep the [npm overview](../README.md), this guide and the [Chinese guide](../README.zh-CN.md) in sync.
+Before opening a PR, run `pnpm run typecheck`, `pnpm test` and `pnpm run build`. Keep the [npm overview](../README.md), this guide and the [Chinese guide](../README_zh-CN.md) in sync.
 
 ## License
 
