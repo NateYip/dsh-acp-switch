@@ -8,7 +8,7 @@ The plugin connects to local [ACP v1 stdio](https://agentclientprotocol.com/) ag
 
 ## Install
 
-Requires DSH `^0.3.0-rc.4` or `0.4.0-alpha.1` and a local ACP agent. Building from source requires Node.js `>=22.15`.
+Requires DSH `^0.3.0-rc.4` or `^0.4.0-alpha.1` and a local ACP agent. Building from source requires Node.js `>=22.15`.
 
 **Desktop:** enter [`dsh-acp-switch`](https://www.npmjs.com/package/dsh-acp-switch) under **Plugins → Add plugin**. **Web:** run:
 

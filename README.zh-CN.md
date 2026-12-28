@@ -8,7 +8,7 @@
 
 ## 安装
 
-适用 DSH `^0.3.0-rc.4` 或 `0.4.0-alpha.1`。需要可在本机运行的 ACP Agent；从源码构建插件需 Node.js `>=22.15`。
+适用 DSH `^0.3.0-rc.4` 或 `^0.4.0-alpha.1`。需要可在本机运行的 ACP Agent；从源码构建插件需 Node.js `>=22.15`。
 
 **推荐：从 npm 安装。** 桌面版在 **插件 → 添加插件** 中输入 [`dsh-acp-switch`](https://www.npmjs.com/package/dsh-acp-switch)，Web 版执行：
 
