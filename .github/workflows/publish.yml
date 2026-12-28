@@ -97,7 +97,7 @@ jobs:
     if: vars.NPM_TRUSTED_PUBLISHING == 'true'
     needs: [package, release-asset]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -118,13 +118,33 @@ jobs:
           version=$(jq -r .version package.json)
           file="dsh-acp-switch-$version.tgz"
           url="https://registry.npmjs.org/dsh-acp-switch/$version"
-          status=$(curl -sS -o metadata.json -w '%{http_code}' "$url")
+          status=$(curl -sS --max-time 30 -o metadata.json -w '%{http_code}' "$url")
           case "$status" in
-            404) pnpm publish "./$file" --access public --ignore-scripts --no-git-checks ;;
+            404)
+              pnpm publish "./$file" --access public --ignore-scripts --no-git-checks
+              # npm can accept a publish minutes before the version is readable.
+              # Only retry the metadata GET, never the publish command.
+              deadline=$((SECONDS + 600))
+              while true; do
+                remaining=$((deadline - SECONDS))
+                if (( remaining <= 0 )); then
+                  echo "::error::npm accepted $version but it was not visible within 10 minutes. Check the registry before retrying."
+                  exit 1
+                fi
+                status=$(curl -sS --max-time "$((remaining < 15 ? remaining : 15))" \
+                  -o metadata.json -w '%{http_code}' "$url") || status=000
+                case "$status" in
+                  200) break ;;
+                  000|404|408|429|5??) echo "Waiting for npm $version (HTTP $status)…" ;;
+                  *) echo "::error::Registry returned HTTP $status"; exit 1 ;;
+                esac
+                remaining=$((deadline - SECONDS))
+                if (( remaining > 0 )); then sleep "$((remaining < 15 ? remaining : 15))"; fi
+              done
+              ;;
             200) echo "Version already published; verifying integrity." ;;
             *) echo "Registry returned HTTP $status"; exit 1 ;;
           esac
-          curl -fsS --retry 5 --retry-all-errors "$url" -o metadata.json
           test "$(jq -r .dist.integrity metadata.json)" = "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
 
   verify:

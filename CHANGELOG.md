@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.4](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.3...v1.7.4) (2026-12-28)
+
+### Bug Fixes
+
+* **package:** prevent README.zh-CN.md from shadowing README.md on npm ([b3f7cda](https://github.com/NateYip/dsh-acp-switch/commit/b3f7cdaf04f0c5567a12a7f1801308bfdb79a920))
+
 ## [1.7.3](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.2...v1.7.3) (2026-12-28)
 
 ### Bug Fixes

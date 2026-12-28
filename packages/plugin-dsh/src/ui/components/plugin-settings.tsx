@@ -317,7 +317,7 @@ export function PluginSettings({
       <a
         href={
           language() === 'zh'
-            ? 'https://github.com/NateYip/dsh-acp-switch/blob/master/README.zh-CN.md'
+            ? 'https://github.com/NateYip/dsh-acp-switch/blob/master/README_zh-CN.md'
             : 'https://github.com/NateYip/dsh-acp-switch#readme'
         }
         target="_blank"
