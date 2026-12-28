@@ -1,3 +1,8 @@
+const reconnectZh =
+  '如果已在浏览器中授权，请在「Agent 设置」中点击「断开连接」，再连接此 Agent。'
+const reconnectEn =
+  'If you already authorized in the browser, click “Disconnect” in Agent settings, then reconnect this agent.'
+
 export const zh = {
   'error.preferenceConflict': '设置已在其他页面更新，请重新加载后再保存。',
   'error.preferenceUnavailable': '当前环境无法保存插件设置。',
@@ -136,6 +141,13 @@ export const zh = {
   'error.keychain': '钥匙串操作失败',
   'error.terminalUnavailable': '登录终端已关闭或不可用',
   'error.loginRequired': '请先完成 Agent 登录',
+  'error.loginRejected': `Agent 未接受本次登录。${reconnectZh}`,
+  'error.loginTimeout': `登录请求超时或已取消。${reconnectZh}`,
+  'error.loginRequest': `登录请求失败（{name}）。${reconnectZh}`,
+  'error.stillSignedOut': `登录流程已结束，但 Agent 仍报告未登录。${reconnectZh}`,
+  'error.loginUnconfirmed': '登录请求已完成，暂时无法确认登录状态。请尝试使用此 Agent。',
+  'error.newLoginRequired': `无法创建会话：Agent 要求登录。${reconnectZh}`,
+  'error.restoreLoginRequired': `无法恢复会话：Agent 要求登录。${reconnectZh}`,
   'error.agentTimeout': 'Agent 请求超时或已取消',
   'error.agentRequest': 'Agent 请求失败 ({name})',
   'error.params': '参数格式不正确',
@@ -308,6 +320,13 @@ export const en = {
   'error.keychain': 'Keychain operation failed',
   'error.terminalUnavailable': 'The sign-in terminal is closed or unavailable',
   'error.loginRequired': 'Sign in to the agent first',
+  'error.loginRejected': `The agent did not accept the sign-in request. ${reconnectEn}`,
+  'error.loginTimeout': `Sign-in timed out or was cancelled. ${reconnectEn}`,
+  'error.loginRequest': `Sign-in request failed ({name}). ${reconnectEn}`,
+  'error.stillSignedOut': `Sign-in finished, but the agent still reports that you are signed out. ${reconnectEn}`,
+  'error.loginUnconfirmed': 'Sign-in request completed, but the status could not be confirmed. Try using the agent.',
+  'error.newLoginRequired': `Cannot create a session: the agent requires sign-in. ${reconnectEn}`,
+  'error.restoreLoginRequired': `Cannot restore the session: the agent requires sign-in. ${reconnectEn}`,
   'error.agentTimeout': 'Agent request timed out or was cancelled',
   'error.agentRequest': 'Agent request failed ({name})',
   'error.params': 'Invalid parameter format',
