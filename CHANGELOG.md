@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.2](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.1...v1.7.2) (2026-12-28)
+
+### Bug Fixes
+
+* **compat:** 放宽 DSH 0.4 版本匹配范围 ([e09af8a](https://github.com/NateYip/dsh-acp-switch/commit/e09af8a6e901d3a7dc20a50914cd21bf7dabba2e))
+
 ## [1.7.1](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.0...v1.7.1) (2026-12-28)
 
 ### Bug Fixes
