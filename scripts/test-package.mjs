@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -37,7 +43,7 @@ try {
   for (const file of [
     'LICENSE',
     'README.md',
-    'README.zh-CN.md',
+    'README_zh-CN.md',
     'dist/index.js',
     'dist/client.js',
     'dist/relay.js',
@@ -48,6 +54,11 @@ try {
   ]) {
     assert.ok(existsSync(join(root, file)), `Missing ${file}`)
   }
+  assert.deepEqual(
+    readdirSync(root).filter((entry) => /^readme(\..+)?$/i.test(entry)),
+    ['README.md'],
+    'Expected README.md to be the only root README.* file for npm',
+  )
   const entry = consumer.resolve(name)
   assert.throws(() => createRequire(entry).resolve('@napi-rs/keyring'), {
     code: 'MODULE_NOT_FOUND',
