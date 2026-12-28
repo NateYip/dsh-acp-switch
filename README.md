@@ -12,7 +12,7 @@ In **Plugins → Add plugin**, enter `dsh-acp-switch`. For the Web profile:
 dsh plugin --profile web add dsh-acp-switch
 ```
 
-Reload DSH, then choose **DSH native → Add agent** in the composer. Review the launch command before using it. `npx` and `uvx` entries may download third-party software. Requires DSH `^0.3.0-rc.4` or `0.4.0-alpha.1` and a local [ACP v1](https://agentclientprotocol.com/) stdio agent.
+Reload DSH, then choose **DSH native → Add agent** in the composer. Review the launch command before using it. `npx` and `uvx` entries may download third-party software. Requires DSH `^0.3.0-rc.4` or `^0.4.0-alpha.1` and a local [ACP v1](https://agentclientprotocol.com/) stdio agent.
 
 ## What gets shared?
 
