@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.3](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.2...v1.7.3) (2026-12-28)
+
+### Bug Fixes
+
+* **auth:** 区分 ACP 登录与会话认证错误，避免误报登录成功 ([20fc13f](https://github.com/NateYip/dsh-acp-switch/commit/20fc13f74d3c6a7a91181e31b0a7f53269433832))
+
 ## [1.7.2](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.1...v1.7.2) (2026-12-28)
 
 ### Bug Fixes
