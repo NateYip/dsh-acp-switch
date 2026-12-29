@@ -11,6 +11,7 @@ import type { Event, Publish, Answer } from '../shared/events.js'
 import { problem, codeOf, formatMessage } from '../shared/check.js'
 import { fromDSH } from './references.js'
 import { localRoot } from './session-binding.js'
+import { nativeTurn } from './native-interactions.js'
 import {
   buildWatermark,
   makeAssistantEntry,
@@ -253,6 +254,17 @@ export async function* streamStep(
             authorized,
             render: handoff.render,
           }
+        : undefined,
+      owner
+        ? nativeTurn(
+            bridge.ctx,
+            owner,
+            signal,
+            () =>
+              bridge.current(session)?.id === row.id &&
+              localRoot(bridge.ctx, owner) === row.cwd,
+            bridge.locale(session) === 'en',
+          )
         : undefined,
     )
     task = pending

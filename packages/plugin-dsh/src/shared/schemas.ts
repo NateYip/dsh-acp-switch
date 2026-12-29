@@ -48,7 +48,6 @@ export const config = z.object({
   additionalDirectories: z.array(absolute).default([]),
   mcpServers: z.array(server).default([]),
   systemPrompt: systemPrompt.optional(),
-  localTools: z.boolean().default(false),
 })
 
 export const savedAgent = config.extend({

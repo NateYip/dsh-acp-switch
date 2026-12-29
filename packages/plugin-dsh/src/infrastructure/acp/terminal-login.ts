@@ -1,27 +1,24 @@
-import type { Readable } from 'node:stream'
+import type {
+  SubprocessTerminalHandle,
+  SubprocessTerminalSpawnSpec,
+} from '@deepseek-ai/dsh-subprocess'
 import type { AuthMethodTerminal } from '@agentclientprotocol/sdk'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { problem, check } from '../../shared/check.js'
 
-export interface Pty {
-  output: Readable
-  done: Promise<{ exitCode: number | null; signal: string | null }>
-  write(data: string): Promise<void>
-  resize(cols: number, rows: number): Promise<void>
-  terminate(): Promise<void>
-}
+export type Pty = Pick<
+  SubprocessTerminalHandle,
+  'output' | 'done' | 'write' | 'resize' | 'terminate'
+>
 export interface TerminalProvider {
-  spawnTerminal(spec: {
-    argv: string[]
-    cwd: string
-    env: NodeJS.ProcessEnv
-    rows: number
-    cols: number
-    terminalType: string
-    graceMs: number
-    signal: AbortSignal
-  }): Promise<Pty>
+  // The subprocess provider accepts undefined tombstones on the env overlay.
+  spawnTerminal(
+    spec: Omit<SubprocessTerminalSpawnSpec, 'env'> & {
+      env: NodeJS.ProcessEnv
+      signal: AbortSignal
+    },
+  ): Promise<Pty>
 }
 
 export function canLogin(command: string) {

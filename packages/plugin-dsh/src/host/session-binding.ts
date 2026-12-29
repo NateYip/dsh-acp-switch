@@ -349,7 +349,7 @@ export class SessionBinding {
     const live = this.ctx.agents.get(session)
     if (live) {
       try {
-        live.cancel?.(problem('error.cancelled'))
+        live.cancel?.({ kind: 'user' })
       } catch {}
       try {
         live.inbox.clear?.()

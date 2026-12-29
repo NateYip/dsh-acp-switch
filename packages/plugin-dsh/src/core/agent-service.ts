@@ -1,4 +1,5 @@
 import { Link } from '../infrastructure/acp/link.js'
+import type { LocalCapabilities } from '../infrastructure/acp/local-tools.js'
 import type { TerminalProvider } from '../infrastructure/acp/terminal-login.js'
 import type { HistoryFactory } from '../infrastructure/acp/session-history.js'
 import type { Storage } from '../infrastructure/storage/index.js'
@@ -9,6 +10,7 @@ import { defaults } from '../shared/preferences.js'
 
 export class AgentService {
   readonly links = new Map<string, Link>()
+  nativeCapabilities?: () => LocalCapabilities
   private idleReleaseMinutes = defaults.idleReleaseMinutes
   constructor(
     private db: Storage,
@@ -40,6 +42,7 @@ export class AgentService {
         this.terminals,
         this.history,
       )
+      l.tools.nativeCapabilities = this.nativeCapabilities
       l.idle.setMinutes(this.idleReleaseMinutes)
       this.links.set(key, l)
     }

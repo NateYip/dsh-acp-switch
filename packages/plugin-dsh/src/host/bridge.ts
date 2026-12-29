@@ -4,6 +4,7 @@ import type { Payload } from '../shared/contracts.js'
 import { Suggestions } from '../infrastructure/discovery.js'
 import type { Service } from '../core/service.js'
 import type { Host, Step, StreamOptions } from './dsh.js'
+import type { LocalCapabilities } from '../infrastructure/acp/local-tools.js'
 import { defaults } from '../shared/preferences.js'
 import { Adapter, streamStep } from './stream-adapter.js'
 import { SessionBinding, localRoot, provider } from './session-binding.js'
@@ -15,6 +16,23 @@ import {
   type Params,
   type Call,
 } from '../shared/contracts.js'
+
+// Probe each new connection. A sign-in PTY alone cannot run ACP terminals.
+function localCapabilities(ctx: Host): LocalCapabilities {
+  const caps: LocalCapabilities = {}
+  const fs = ctx.get?.('fs')
+  if (
+    typeof fs?.processPathFromHostPath === 'function' &&
+    typeof fs.resolve === 'function'
+  ) {
+    const readTextFile = typeof fs.readBytes === 'function'
+    const writeTextFile = typeof fs.writeText === 'function'
+    if (readTextFile || writeTextFile) caps.fs = { readTextFile, writeTextFile }
+  }
+  if (typeof ctx.get?.('subprocess')?.spawn === 'function') caps.terminal = true
+  return caps
+}
+
 export class NativeBridge extends SessionBinding {
   readonly references = new References()
   readonly suggestions: Suggestions
@@ -55,6 +73,7 @@ export class NativeBridge extends SessionBinding {
     readonly shareToolDetails: () => boolean = () => defaults.shareToolDetails,
   ) {
     super(ctx, service)
+    service.requireNativeTurn(() => localCapabilities(ctx))
     this.syncSwitchContext = syncSwitchContext
     this.suggestions = new Suggestions(service.db)
     ctx.llm.registerAdapter([provider], new Adapter(this))

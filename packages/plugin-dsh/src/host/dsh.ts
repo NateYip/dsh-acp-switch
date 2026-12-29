@@ -4,6 +4,25 @@ import type { Selection } from '../shared/model-options.js'
 import type { Suggestions } from '../infrastructure/discovery.js'
 import type { Adapter } from './stream-adapter.js'
 import type { historyTools } from './history-tools.js'
+import type { Agent as DshAgent, Inbox } from '@deepseek-ai/dsh-agent'
+import type { ApprovalService } from '@deepseek-ai/dsh-user-approval'
+import type { UserQuestionService } from '@deepseek-ai/dsh-user-questions'
+import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import type { LocalBackend } from '../infrastructure/acp/local-tools.js'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import type {
+  ContentBlock,
+  TextBlock,
+  ReasoningBlock,
+  StreamChunk,
+  FileBlock,
+  ImageBlock,
+  ToolCallBlock,
+} from '@deepseek-ai/dsh-llm/types'
+import type {
+  MessageRoleMap,
+  ModelMessageSource,
+} from '@deepseek-ai/dsh-llm/message'
 
 // Minimal surface shared by DSH 0.3 and 0.4. The plugin is loaded by
 // Cordis, so none of the desktop application's modules are imported at runtime.
@@ -21,8 +40,10 @@ export interface Agent {
     deriveMessages?(): readonly HistoryMessage[]
   }
   status: string
-  inbox: { nextTurn: unknown[]; nextStep: unknown[]; clear?(): void }
-  cancel?(cause?: unknown, options?: { keepInbox?: boolean }): void
+  inbox: {
+    readonly [K in 'nextTurn' | 'nextStep']: Pick<Inbox[K], 'length'>
+  } & Partial<Pick<Inbox, 'clear'>>
+  cancel?: DshAgent['cancel']
   model: { current(): Selection | undefined; select(s: Selection): void }
 }
 export interface Attachment {
@@ -34,8 +55,8 @@ export type Message = {
   id?: string
   source: { kind: string; rpcId?: string }
   content: (
-    | { type: 'text'; text: string }
-    | { type: 'image' | 'file'; attachment: Attachment }
+    | TextBlock
+    | { type: ImageBlock['type'] | FileBlock['type']; attachment: Attachment }
   )[]
 }
 export interface Prompt {
@@ -43,8 +64,7 @@ export interface Prompt {
   requestId: string
   mode: 'queue'
   content: (
-    | { type: 'text'; text: string }
-    | NonNullable<Payload<'command'>['attachments']>[number]
+    TextBlock | NonNullable<Payload<'command'>['attachments']>[number]
   )[]
 }
 interface Hooks {
@@ -56,15 +76,21 @@ interface Hooks {
     messages: Message[]
     signal: AbortSignal
   }
-  'agent/status': { agent: Agent; status: string }
+  'agent/status': { agent: Agent; status: DshAgent['status'] }
   'agent/disposed': { agent: Agent }
 }
 export interface OptionalServices {
+  approval: Pick<ApprovalService, 'request'> &
+    Partial<Pick<ApprovalService, 'overrideOf' | 'config'>>
+  userQuestions: Pick<UserQuestionService, 'ask'>
   configEditor: ReturnType<
     NonNullable<import('./preferences.js').PreferenceContext['get']>
   >
   pluginManager: import('./updates.js').UpdateManager
-  subprocess: import('../infrastructure/acp/terminal-login.js').TerminalProvider
+  subprocess: import('../infrastructure/acp/terminal-login.js').TerminalProvider &
+    Partial<Pick<SubprocessRuntime, 'spawn'>>
+  fs: NonNullable<LocalBackend['fs']>
+  sandboxPolicy: Pick<SandboxPolicyService, 'resolve'>
   agentDefaultModel: { currentSelection(): Selection }
   attachments: {
     readImage(
@@ -124,17 +150,24 @@ export type ExternalRequest = PromiseWithResolvers<Answer> & {
   requestId: string
   accepted?: boolean
 }
+// DSH 0.3 and replay projections can omit attachment metadata and expose
+// unbranded call IDs. Keep the upstream discriminants, not an open string.
 export type HistoryContentBlock =
-  | { type: 'text'; text: string }
-  | { type: 'image' | 'file'; attachment?: { name?: string } }
-  | { type: 'tool-call'; id?: string; name?: string }
-  | { type: string; [key: string]: unknown }
+  | Exclude<ContentBlock, ImageBlock | FileBlock | ToolCallBlock>
+  | {
+      type: ImageBlock['type'] | FileBlock['type']
+      attachment?: { name?: string }
+    }
+  | (Pick<ToolCallBlock, 'type'> &
+      Partial<Pick<ToolCallBlock, 'name' | 'arguments'>> & { id?: string })
 export type HistoryMessage = {
   id?: string
   toolCallId?: string
-  isError?: boolean
-  role?: string
-  source?: { kind?: string; provider?: string; model?: string }
+  isError?: MessageRoleMap['tool']['isError']
+  role?: keyof MessageRoleMap
+  source?: { kind?: string } & Partial<
+    Pick<ModelMessageSource, 'provider' | 'model'>
+  >
   content?: string | readonly HistoryContentBlock[]
 }
 export type Step = {
@@ -149,9 +182,13 @@ export type StreamOptions = {
   purpose?: string
   messages?: readonly HistoryMessage[]
 }
-export type Block = { type: 'text' | 'reasoning'; text: string }
+export type Block = Pick<TextBlock | ReasoningBlock, 'type' | 'text'>
 export type StreamEvent =
-  | { type: 'block-start'; index: number; blockType: Block['type'] }
-  | { type: 'text-delta' | 'reasoning-delta'; index: number; text: string }
-  | { type: 'block-end'; index: number; block: Block }
-  | { type: 'finish'; reason: { kind: 'max-tokens' | 'stop' } }
+  | (Extract<StreamChunk, { type: 'block-start' }> & {
+      blockType: Block['type']
+    })
+  | Extract<StreamChunk, { type: 'text-delta' | 'reasoning-delta' }>
+  | (Extract<StreamChunk, { type: 'block-end' }> & { block: Block })
+  | (Extract<StreamChunk, { type: 'finish' }> & {
+      reason: { kind: 'max-tokens' | 'stop' }
+    })

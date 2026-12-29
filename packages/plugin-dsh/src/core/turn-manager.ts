@@ -3,7 +3,7 @@ import { problem, check } from '../shared/check.js'
 import { prepare } from './content.js'
 import type { Chat, Input, Publish, Answer, Event } from '../shared/events.js'
 import type { Storage } from '../infrastructure/storage/index.js'
-import type { Link } from '../infrastructure/acp/link.js'
+import type { Link, TurnAccess } from '../infrastructure/acp/link.js'
 import type { HistoryGrant } from '../infrastructure/acp/session-history.js'
 interface Turn {
   requestId?: string
@@ -31,6 +31,7 @@ export class TurnManager {
     publish?: Publish,
     requestId: string = randomUUID(),
     context?: string | HistoryGrant,
+    access?: TurnAccess,
   ): Promise<Answer> {
     check(!this.busy.has(id), 'error.busySession')
     const row = this.db.get(id)
@@ -115,6 +116,17 @@ export class TurnManager {
         const answer: string[] = (s.collect = [])
         s.publish = publish
         s.onActivity = arm
+        if (access)
+          s.access = {
+            interact: (question, signal) =>
+              turn.cancelled
+                ? Promise.resolve({ action: 'cancel' })
+                : access.interact(question, signal),
+            local: () => {
+              check(!turn.cancelled, 'error.cancelled')
+              return access.local()
+            },
+          }
         turn.started = true
         try {
           // A reconnect may have replaced the MCP endpoint. Only use a
@@ -144,6 +156,9 @@ export class TurnManager {
             stopReason: result.stopReason,
           }
         } finally {
+          delete s.access
+          if (access)
+            l.questions.cancelNative((sid) => l.children.root(sid) === row.sid)
           s.history?.end()
           clearTimeout(turn.grace)
           delete s.collect
@@ -207,7 +222,12 @@ export class TurnManager {
     t.cancelled = true
     const l = t.link
     if (l) {
-      if (t.started) l.sessions.get(row.sid)?.history?.end()
+      if (t.started) {
+        const session = l.sessions.get(row.sid)
+        session?.history?.end()
+        if (session?.access)
+          l.questions.cancelNative((sid) => l.children.root(sid) === row.sid)
+      }
       l.questions.cancel(row.sid)
       l.tools.close(row.sid)
     }
