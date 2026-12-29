@@ -63,6 +63,7 @@ const schemas = {
     streamId: z.uuid().optional(),
     locale: z.enum(['zh', 'en']).optional(),
     manage: z.boolean().optional(),
+    chatLimit: z.number().int().positive().optional(),
     commandRevision: id.nullish(),
   }),
   bind: session.extend({

@@ -22,6 +22,9 @@
   max-width: 170px;
   height: 28px;
 }
+.acp-picker.acp-mode-picker {
+  max-width: min(128px, 20vw);
+}
 .acp-toolbar-group .acp-picker[aria-expanded='true']:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
@@ -155,6 +158,17 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* DSH wraps the header and body in contentClassName. Scroll only the
+   body, without depending on the host's generated CSS module names. */
+.acp-modal-content > :has(> .acp-body) {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.acp-modal-content .acp-body,
+.acp-modal-content .acp-approval {
+  flex: none;
+}
 .acp-body,
 .acp-stack,
 .acp-field,
@@ -195,7 +209,7 @@
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-  height: auto;
+  min-height: min-content;
 }
 .acp-tint {
   padding: 12px 14px;
@@ -265,10 +279,37 @@
   font-weight: 500;
   font-size: 15px;
 }
-.acp-history {
+.acp-history,
+.acp-session-summary {
   display: block;
   font-size: 13px;
   padding: 4px;
+}
+.acp-session-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.acp-session-summary {
+  box-sizing: border-box;
+  flex: 1 1 150px;
+  min-width: 0;
+  line-height: 22px;
+}
+.acp-session-row > .acp-actions {
+  margin-inline-start: auto;
+}
+.acp-session-row > .acp-actions:empty {
+  display: none;
+}
+.acp-session-tabs {
+  box-sizing: border-box;
+  width: 100%;
+  vertical-align: top;
+}
+.acp-session-tabs > [role='tab'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .acp-empty {
   padding: 36px 12px;
@@ -281,6 +322,7 @@
   padding-top: 12px;
 }
 .acp-group > * + *,
+.acp-session-panel > * + *,
 .acp-stack > details > * + * {
   margin-top: 10px;
 }
@@ -549,12 +591,15 @@
   font-size: 12px;
   color: var(--acp-muted);
 }
-.acp-ui button > .acp-cut {
+.acp-ui button:not(.acp-session-summary) > .acp-cut {
   max-width: min(210px, 38vw);
 }
 @media (max-width: 600px) {
   .acp-picker.acp-picker {
     max-width: 112px;
+  }
+  .acp-picker.acp-mode-picker {
+    max-width: 20vw;
   }
   .acp-ui .acp-line {
     flex-wrap: wrap;

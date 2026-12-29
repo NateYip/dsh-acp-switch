@@ -38,7 +38,7 @@ import {
   IconCloseOutlineRegular as Close,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Browse, Manual } from './components/browse.js'
-import { Manage } from './components/settings.js'
+import { Manage, ModePicker } from './components/settings.js'
 import { AgentIcon } from './components/icon.js'
 import { registerSources } from './components/references.js'
 import { Activity, Question } from './components/messages.js'
@@ -450,6 +450,7 @@ function Selector({ bus, updates }: { bus: Channel; updates: Updates }) {
             void bus.run('bind', { agent: id === 'native' ? '' : id })
         }}
       />
+      <ModePicker s={s} bus={bus} />
       {selected && (
         <Button
           className="acp-toolbar-icon"

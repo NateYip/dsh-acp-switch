@@ -73,6 +73,42 @@ export function choices(
   )
 }
 
+// Promote only one switchable mode. Leave other options in the settings form.
+export function modeControl(
+  config?: Partial<Config> | null,
+  t: TranslateModel = defaultLabel,
+) {
+  const options = config?.configOptions
+  if (!options?.length) {
+    const modes = config?.modes
+    if (!modes || modes.availableModes.length < 2) return
+    return {
+      option: undefined,
+      value: modes.currentModeId,
+      items: modes.availableModes.map(({ id, name }) => ({ id, label: name })),
+      change: (modeId: string) => ({ modeId }),
+    }
+  }
+  const option =
+    options.find((o) => o.category === 'mode') ??
+    options.find((o) => !o.category && o.id === 'mode')
+  if (!option) return
+  const values = choices(option, t)
+  if (values.length < 2) return
+  return {
+    option,
+    value: String(option.currentValue),
+    items: values.map(({ value, name }) => ({
+      id: String(value),
+      label: option.type === 'boolean' ? `${option.name} · ${name}` : name,
+    })),
+    change: (id: string) => ({
+      configId: option.id,
+      value: option.type === 'boolean' ? id === 'true' : id,
+    }),
+  }
+}
+
 // Apply only explicit changes, in the agent's order: a model can change the
 // legal values of a later option. Never send the full preview as defaults.
 export function initialValues(

@@ -92,6 +92,7 @@ export class Storage extends AgentStore {
     this.db = new DatabaseSync(join(dir, 'history.sqlite'))
     this.db.exec(`PRAGMA busy_timeout=3000;
  CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,agent TEXT,cwd TEXT,sid TEXT,title TEXT,updated INTEGER,meta TEXT DEFAULT '{}',UNIQUE(agent,cwd,sid));
+ CREATE INDEX IF NOT EXISTS recent_chats ON chats(agent,cwd,updated);
  CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,chat TEXT,data BLOB);
  CREATE INDEX IF NOT EXISTS history ON events(chat,seq);
  CREATE TABLE IF NOT EXISTS replay(chat TEXT, ordinal INTEGER, cutoff INTEGER, data BLOB, PRIMARY KEY(chat,ordinal));
@@ -134,6 +135,13 @@ export class Storage extends AgentStore {
       'SELECT * FROM chats WHERE (? IS NULL OR cwd=?) ORDER BY updated DESC,rowid DESC',
     )
       .all(cwd ?? null, cwd ?? null)
+      .map((row) => chatRow.parse(row))
+  }
+  recentChats(agent: string, cwd: string, limit: number) {
+    return this.prepare(
+      'SELECT * FROM chats WHERE agent=? AND cwd=? ORDER BY updated DESC,rowid DESC LIMIT ?',
+    )
+      .all(agent, cwd, limit)
       .map((row) => chatRow.parse(row))
   }
   get(id: string) {

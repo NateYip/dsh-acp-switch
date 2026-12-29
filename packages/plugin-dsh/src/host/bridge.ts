@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { problem, check, AcpError, formatMessage } from '../shared/check.js'
 import type { Payload } from '../shared/contracts.js'
+import { chatPageSize } from '../shared/events.js'
 import { Suggestions } from '../infrastructure/discovery.js'
 import type { Service } from '../core/service.js'
 import type { Host, Step, StreamOptions } from './dsh.js'
@@ -281,9 +282,12 @@ export class NativeBridge extends SessionBinding {
           : null
       const state = selected && selectedLink?.sessions.get(selected.sid)
       const commandRevision = state?.commandRevision ?? null
+      // Re-read the visible prefix on refresh so a new or removed session
+      // can't shift an offset and leave a gap or duplicate in the list.
+      const limit = p.chatLimit ?? chatPageSize
       const local =
-        p.manage && cwd
-          ? this.service.db.list(cwd).filter((c) => c.agent === agent)
+        p.manage && cwd && agent
+          ? this.service.db.recentChats(agent, cwd, limit + 1)
           : []
       const turnVersions = this.db.turnVersions(p.session)
       const busyReason = this.busyReasonOf(p.session, live, selected, true)
@@ -329,7 +333,8 @@ export class NativeBridge extends SessionBinding {
                 selectedLink.agent.additionalDirectories,
               )
             : [],
-        chats: p.manage ? local : undefined,
+        chats: p.manage ? local.slice(0, limit) : undefined,
+        hasMoreChats: local.length > limit,
         gateway: this.service.gateway,
         gatewayKey: this.service.gatewayStatus.key,
         gatewayName: this.service.gatewayStatus.key

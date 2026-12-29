@@ -3,6 +3,8 @@ import type { Agent, Reference } from './schemas.js'
 import type { MessageKey } from './check.js'
 import type { Preferences } from './preferences.js'
 
+export const chatPageSize = 5
+
 export interface Chat {
   id: string
   agent: string
@@ -226,6 +228,7 @@ export type Menu = {
   preferences?: Preferences
   agents: AgentSummary[]
   chats?: Chat[]
+  hasMoreChats?: boolean
   questions: VisibleQuestion[]
   cwd?: string
   selected?: Binding | null
