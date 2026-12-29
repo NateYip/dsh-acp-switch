@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.4...v1.8.0) (2026-12-29)
+
+### Features
+
+* **dsh:** use native approvals, questions and local tools for ACP agents ([f3643fb](https://github.com/NateYip/dsh-acp-switch/commit/f3643fbf6f47641dd615af4d6b7826811a061ffa))
+
 ## [1.7.4](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.3...v1.7.4) (2026-12-28)
 
 ### Bug Fixes
