@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.10.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.9.0...v1.10.0) (2026-12-29)
+
+### Features
+
+* **ui:** 支持输入框模式切换，优化会话管理与审批交互 ([255b9a0](https://github.com/NateYip/dsh-acp-switch/commit/255b9a0f8c83a7c7848281d511cedbb0fb593dbf))
+
 ## [1.9.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.8.0...v1.9.0) (2026-12-29)
 
 ### Features
