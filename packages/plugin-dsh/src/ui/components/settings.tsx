@@ -4,6 +4,7 @@ import {
   Button,
   Checkbox,
   Input,
+  SegmentedControl,
   StateDot,
   Switch,
   Menu,
@@ -16,6 +17,7 @@ import { formatCommand } from '../../shared/command.js'
 import {
   choices,
   initialValues,
+  modeControl,
   modelControls,
 } from '../../shared/model-options.js'
 import { Activity } from './messages.js'
@@ -24,7 +26,12 @@ import { AgentIcon } from './icon.js'
 import { busyLabel, followsFiles } from '../hooks/use-session.js'
 
 import type { Props } from '../types.js'
-import type { StoredEvent, Chat, Config } from '../../shared/events.js'
+import {
+  chatPageSize,
+  type StoredEvent,
+  type Chat,
+  type Config,
+} from '../../shared/events.js'
 import type { Agent } from '../../shared/schemas.js'
 import type { Params } from '../../shared/contracts.js'
 import type { SessionInfo, SessionConfigOption } from '@agentclientprotocol/sdk'
@@ -35,20 +42,25 @@ function Choice({
   items,
   onChange,
   disabled,
+  toolbar = false,
 }: {
   label: string
   value: string
   items: { id: string; label: string; icon?: React.ReactNode }[]
   onChange: (id: string) => void
   disabled?: boolean
+  toolbar?: boolean
 }) {
   const [open, set] = useState(false)
+  const selected = items.find((x) => x.id === value)?.label || label
+  const title = toolbar ? `${label} · ${selected}` : undefined
   return (
     <Menu
       open={open}
       portal
       autoFocus
       compact
+      side={toolbar ? 'top' : undefined}
       align="start"
       maxVisibleRows={7}
       items={items}
@@ -56,27 +68,53 @@ function Choice({
       onClose={() => set(false)}
       onSelect={(id) => {
         set(false)
-        onChange(id)
+        if (!disabled) onChange(id)
       }}
       anchor={
         <Button
-          variant="outline"
+          className={toolbar ? 'acp-picker acp-mode-picker' : undefined}
+          variant={toolbar ? 'ghost' : 'outline'}
           size="sm"
           disabled={disabled}
-          aria-label={label}
+          title={title}
+          aria-label={title ?? label}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => set(!open)}
         >
-          <span className="acp-cut">
-            {items.find((x) => x.id === value)?.label || label}
-          </span>
+          <span className="acp-cut">{selected}</span>
           <Down size={12} />
         </Button>
       }
     />
   )
 }
+
+export function ModePicker({ s, bus }: Props) {
+  const { selected, config } = s
+  if (!selected || !config) return null
+  const mode = modeControl(config, t)
+  if (!mode) return null
+  return (
+    <Choice
+      key={config.revision}
+      toolbar
+      label={mode.option?.name || t('settings.mode')}
+      value={mode.value}
+      items={mode.items}
+      disabled={s.pending || s.busy || s.offline || !s.active}
+      onChange={(id) => {
+        if (id !== mode.value)
+          void bus.run('config', {
+            id: selected.id,
+            revision: config.revision,
+            ...mode.change(id),
+          })
+      }}
+    />
+  )
+}
+
 function Options({
   session,
   action,
@@ -85,30 +123,19 @@ function Options({
   edits,
 }: {
   session?: Partial<Config> | null
-  action: (p: Pick<Params<'config'>, 'configId' | 'value' | 'modeId'>) => void
+  action: (p: Pick<Params<'config'>, 'configId' | 'value'>) => void
   disabled?: boolean
   modelFallback?: boolean
   edits?: ReadonlyMap<string, string | boolean>
 }) {
   const options = session?.configOptions ?? []
   const { model, effort } = modelControls(modelFallback || edits ? [] : options)
-  const m = options.length ? null : session?.modes
+  const mode = edits ? undefined : modeControl(session, t)?.option
   return (
     <>
-      {m && (
-        <div className="acp-line">
-          <span className="acp-grow">{t('settings.mode')}</span>
-          <Choice
-            label={t('settings.mode')}
-            disabled={disabled}
-            value={m.currentModeId}
-            items={m.availableModes.map((x) => ({ id: x.id, label: x.name }))}
-            onChange={(modeId) => action({ modeId })}
-          />
-        </div>
-      )}
       {options.map((o) => {
         if (
+          o === mode ||
           o === model ||
           o === effort ||
           !['boolean', 'select'].includes(o.type)
@@ -283,6 +310,60 @@ function Auth({ a, bus, s }: Props & { a: Agent }) {
   )
 }
 
+function SessionListItem({
+  sid,
+  title,
+  updatedAt,
+  directories,
+  onView,
+  children,
+}: {
+  sid: string
+  title: string
+  updatedAt?: string | number | null
+  directories?: string[]
+  onView?: () => void
+  children: React.ReactNode
+}) {
+  const detail = [
+    updatedAt != null && new Date(updatedAt).toLocaleString(language()),
+    ...(directories ?? []),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const summary = (
+    <>
+      <span className="acp-cut" title={title}>
+        {title}
+      </span>
+      {detail && (
+        <small className="acp-cut" title={detail}>
+          {detail}
+        </small>
+      )}
+    </>
+  )
+  return (
+    <div className="acp-line acp-session-row">
+      {onView ? (
+        <button
+          type="button"
+          className="acp-history acp-session-summary"
+          title={t('settings.viewHistory', { id: sid })}
+          onClick={onView}
+        >
+          {summary}
+        </button>
+      ) : (
+        <div className="acp-session-summary" title={sid}>
+          {summary}
+        </div>
+      )}
+      <div className="acp-actions">{children}</div>
+    </div>
+  )
+}
+
 function History({
   s,
   bus,
@@ -296,8 +377,10 @@ function History({
   bind: (extra: Bind) => void
   disabled?: boolean
 }) {
-  const [remote, list] = useState<{
+  const tabsId = React.useId()
+  const [agentPage, list] = useState<{
       sessions: SessionInfo[]
+      visible: number
       next?: string | null
     } | null>(null),
     [record, view] = useState<{
@@ -307,6 +390,7 @@ function History({
     } | null>(null)
   const caps = s.info?.agentCapabilities,
     sc = caps?.sessionCapabilities
+  const remote = sc?.list ? agentPage : null
   const [preview, setPreview] = useState(false)
   const [setup, setSetup] = useState<{
     target: Bind
@@ -347,16 +431,21 @@ function History({
         {t('settings.rename')}
       </Button>
     )
-  const page = (cursor?: string | null) =>
-    bus.run('list', { cursor }, (r) =>
+  const page = () => {
+    // An agent may deliver many more rows than fit in the dialog in one page.
+    if (remote && remote.visible < remote.sessions.length) {
+      list({ ...remote, visible: remote.visible + chatPageSize })
+      return
+    }
+    const previous = remote?.sessions ?? []
+    return bus.run('list', { cursor: remote?.next }, (r) =>
       list({
-        sessions: [
-          ...(cursor != null && remote ? remote.sessions : []),
-          ...r.sessions,
-        ],
+        sessions: [...previous, ...r.sessions],
+        visible: previous.length + chatPageSize,
         next: r.nextCursor,
       }),
     )
+  }
   const read = (chat: Chat, after = 0) =>
     bus.run('history', { id: chat.id, after }, (data) =>
       view({
@@ -366,7 +455,7 @@ function History({
       }),
     )
   const del = (params: Params<'delete'>) =>
-    confirm(t('settings.deleteConfirm')) &&
+    confirm(t('settings.deleteConfirm', { name: a.name })) &&
     bus.run('delete', params, () => list(null))
   if (setup && sc?.options)
     return (
@@ -452,19 +541,33 @@ function History({
         )}
       </section>
     )
+  const pluginLabel = t('settings.pluginSessions')
+  const agentLabel = t('settings.agentSessions', { name: a.name })
+  // A refreshed client can still be connected to a host that returns all chats.
+  const chats = s.chats ?? []
+  const visibleChats = chats.slice(0, s.chatLimit ?? chatPageSize)
+  const source = remote ? 'agent' : 'plugin'
+  const selectSource = (next: string) => {
+    if (s.pending || next === source) return
+    edit(null)
+    if (next === 'plugin') list(null)
+    else void page()
+  }
+  // The running DSH supplies the primitives, which can predate the build SDK.
+  const panel =
+    sc?.list && typeof SegmentedControl === 'function'
+      ? {
+          id: `${tabsId}-${source}-panel`,
+          role: 'tabpanel',
+          'aria-labelledby': `${tabsId}-${source}`,
+        }
+      : undefined
   return (
     <section className="acp-group">
       <div className="acp-line">
-        <strong className="acp-grow">{t('settings.sessions')}</strong>
-        {sc?.list && (
-          <Button
-            size="sm"
-            disabled={s.pending}
-            onClick={() => (remote ? list(null) : page())}
-          >
-            {remote ? t('settings.localHistory') : t('settings.remoteHistory')}
-          </Button>
-        )}
+        <strong className="acp-grow">
+          {sc?.list ? t('settings.sessions') : pluginLabel}
+        </strong>
         <Button
           size="sm"
           variant="outline"
@@ -482,6 +585,32 @@ function History({
           onChange={setPreview}
         />
       )}
+      {sc?.list &&
+        (panel ? (
+          <SegmentedControl
+            id={tabsId}
+            className="acp-session-tabs"
+            label={t('settings.sessions')}
+            value={source}
+            options={[
+              { value: 'plugin', label: pluginLabel },
+              { value: 'agent', label: agentLabel, title: agentLabel },
+            ]}
+            disabled={s.pending}
+            onChange={selectSource}
+          />
+        ) : (
+          <Choice
+            label={t('settings.sessions')}
+            value={source}
+            items={[
+              { id: 'plugin', label: pluginLabel },
+              { id: 'agent', label: agentLabel },
+            ]}
+            disabled={s.pending}
+            onChange={selectSource}
+          />
+        ))}
       {editing && sc?.title && (
         <form
           className="acp-line"
@@ -530,21 +659,23 @@ function History({
         </form>
       )}
       {remote ? (
-        <>
-          {!remote.sessions.length && <small>{t('settings.noRemote')}</small>}
-          {remote.sessions.map((x) => {
+        <div className="acp-session-panel" {...panel}>
+          {!remote.sessions.length && (
+            <small>{t('settings.noRemote', { name: a.name })}</small>
+          )}
+          {remote.sessions.slice(0, remote.visible).map((x) => {
             const blocked = disabled || x.cwd !== s.cwd
             return (
-              <div className="acp-line" key={x.sessionId}>
-                <span className="acp-grow" title={x.sessionId}>
-                  {x.title || x.sessionId}
-                  <small>
-                    {x.updatedAt &&
-                      new Date(x.updatedAt).toLocaleString(language())}{' '}
-                    {x.cwd !== s.cwd ? x.cwd : ''}{' '}
-                    {x.additionalDirectories?.join(' · ')}
-                  </small>
-                </span>
+              <SessionListItem
+                key={x.sessionId}
+                sid={x.sessionId}
+                title={x.title || x.sessionId}
+                updatedAt={x.updatedAt}
+                directories={[
+                  ...(x.cwd !== s.cwd ? [x.cwd] : []),
+                  ...(x.additionalDirectories ?? []),
+                ]}
+              >
                 {rename(x.sessionId, x.title, x.cwd !== s.cwd)}
                 {caps?.loadSession && (
                   <Button
@@ -583,34 +714,28 @@ function History({
                     {t('settings.delete')}
                   </Button>
                 )}
-              </div>
+              </SessionListItem>
             )
           })}
-          {remote.next != null && (
-            <Button disabled={s.pending} onClick={() => page(remote.next)}>
+          {(remote.visible < remote.sessions.length || remote.next != null) && (
+            <Button size="sm" disabled={s.pending} onClick={page}>
               {t('settings.more')}
             </Button>
           )}
-        </>
+        </div>
       ) : (
-        <>
-          {!s.chats?.length && (
+        <div className="acp-session-panel" {...panel}>
+          {!visibleChats.length && (
             <small>{t('settings.emptyWorkspace', { name: a.name })}</small>
           )}
-          {s.chats?.map((c) => (
-            <div key={c.id} className="acp-line">
-              <button
-                className="acp-history acp-grow"
-                title={t('settings.viewHistory', { id: c.sid })}
-                onClick={() => read(c)}
-              >
-                <span className="acp-cut">{c.title || t('error.newChat')}</span>
-                <small>
-                  {new Date(
-                    JSON.parse(c.meta).updatedAt || c.updated,
-                  ).toLocaleString(language())}
-                </small>
-              </button>
+          {visibleChats.map((c) => (
+            <SessionListItem
+              key={c.id}
+              sid={c.sid}
+              title={c.title || t('error.newChat')}
+              updatedAt={JSON.parse(c.meta).updatedAt || c.updated}
+              onView={() => read(c)}
+            >
               {rename(c.sid, c.title)}
               {c.id === current?.id && s.active ? (
                 <Button
@@ -633,7 +758,7 @@ function History({
                 size="sm"
                 disabled={disabled}
                 onClick={() =>
-                  confirm(t('settings.forgetConfirm')) &&
+                  confirm(t('settings.forgetConfirm', { name: a.name })) &&
                   bus.run('forget', { id: c.id })
                 }
               >
@@ -648,9 +773,23 @@ function History({
                   {t('settings.delete')}
                 </Button>
               )}
-            </div>
+            </SessionListItem>
           ))}
-        </>
+          {(visibleChats.length < chats.length || s.hasMoreChats) && (
+            <Button
+              size="sm"
+              disabled={s.pending}
+              onClick={() => {
+                const chatLimit = visibleChats.length + chatPageSize
+                bus.update({ chatLimit })
+                if (s.hasMoreChats && chatLimit > chats.length)
+                  void bus.refresh()
+              }}
+            >
+              {t('settings.more')}
+            </Button>
+          )}
+        </div>
       )}
     </section>
   )
@@ -799,14 +938,19 @@ export function Manage({ s, bus }: Props) {
             {t('settings.forceReset')}
           </Button>
         )}
-        {current && (
+        {current ? (
           <Button disabled={disabled} onClick={() => bind({ agent: '' })}>
             {t('settings.switchNative')}
           </Button>
+        ) : (
+          <Button
+            variant="primary"
+            disabled={disabled}
+            onClick={() => bind({})}
+          >
+            {t('settings.use')}
+          </Button>
         )}
-        <Button variant="primary" disabled={disabled} onClick={() => bind({})}>
-          {current ? t('settings.continue') : t('settings.use')}
-        </Button>
       </div>
       {current && s.active && s.config && (
         <Options
@@ -824,28 +968,24 @@ export function Manage({ s, bus }: Props) {
       )}
       {current && (
         <div className="acp-line">
-          <span className="acp-grow">{t('settings.openFiles')}</span>
+          <span className="acp-grow">
+            {t('settings.openFiles')}
+            <small>{t('settings.openFilesHint')}</small>
+          </span>
           <Switch
-            label={t('settings.follow')}
+            label={t('settings.openFiles')}
             checked={followsFiles(s)}
             onChange={(follow) => bus.update({ follow })}
           />
         </div>
       )}
       <Auth a={a} s={s} bus={bus} />
-      <History
-        key={s.cwd}
-        s={s}
-        bus={bus}
-        a={a}
-        current={current}
-        bind={bind}
-        disabled={disabled}
-      />
-      <details className="acp-group">
-        <summary>{t('settings.connection')}</summary>
-        {caps && <pre>{JSON.stringify(caps, null, 2)}</pre>}
-      </details>
+      {caps && (
+        <details className="acp-group">
+          <summary>{t('settings.capabilities')}</summary>
+          <pre>{JSON.stringify(caps, null, 2)}</pre>
+        </details>
+      )}
       <div className="acp-footer">
         {bus.openSettings ? (
           <Button
@@ -863,6 +1003,15 @@ export function Manage({ s, bus }: Props) {
           <small>{t('settings.globalPath')}</small>
         )}
       </div>
+      <History
+        key={s.cwd}
+        s={s}
+        bus={bus}
+        a={a}
+        current={current}
+        bind={bind}
+        disabled={disabled}
+      />
     </div>
   )
 }

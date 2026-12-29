@@ -112,7 +112,12 @@ function PreferencesForm({ bus, s, saved }: Props & { saved: Preferences }) {
         )}
         {switches.map(([field, key]) => (
           <div className="acp-line" key={field}>
-            <span className="acp-grow">{t(key)}</span>
+            <span className="acp-grow">
+              {t(key)}
+              {field === 'follow' && (
+                <small>{t('settings.openFilesDefault')}</small>
+              )}
+            </span>
             <Switch
               checked={next[field]}
               disabled={

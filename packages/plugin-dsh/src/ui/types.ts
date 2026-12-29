@@ -15,6 +15,7 @@ export type State = Partial<Menu> &
     page?: View | null
     manage?: boolean
     managed?: string | null
+    chatLimit?: number
     error?: DisplayText | null
     message?: DisplayText | null
     offline?: boolean

@@ -4,8 +4,109 @@ import test from 'node:test'
 import { ZodError } from 'zod'
 import { NativeBridge } from '../src/host/bridge.js'
 import { parseCall } from '../src/shared/contracts.js'
-import { initialValues } from '../src/shared/model-options.js'
+import { initialValues, modeControl } from '../src/shared/model-options.js'
 import { fakeHost, fixture } from './fixture.js'
+
+test('the composer promotes one mode and preserves the agent’s order and wire IDs', () => {
+  const modes = {
+    currentModeId: 'ask',
+    availableModes: [
+      { id: 'ask', name: 'Ask' },
+      { id: 'code', name: 'Code' },
+    ],
+  }
+  const mode = {
+    type: 'select' as const,
+    category: 'mode',
+    id: 'workflow',
+    name: 'Workflow',
+    currentValue: 'manual',
+    options: [
+      {
+        group: 'common',
+        name: 'Common',
+        options: [
+          { value: 'auto', name: 'Build' },
+          { value: 'manual', name: 'Plan' },
+        ],
+      },
+    ],
+  }
+  const inferred = { ...mode, category: undefined, id: 'mode' }
+  const control = modeControl({
+    modes,
+    configOptions: [inferred, mode, { ...mode, id: 'other' }],
+  })
+  assert.equal(control?.option, mode)
+  assert.equal(control?.value, 'manual')
+  assert.deepEqual(control?.items, [
+    { id: 'auto', label: 'Build' },
+    { id: 'manual', label: 'Plan' },
+  ])
+  assert.deepEqual(control?.change('auto'), {
+    configId: 'workflow',
+    value: 'auto',
+  })
+  assert.equal(modeControl({ configOptions: [inferred] })?.option, inferred)
+  assert.equal(
+    modeControl({ modes, configOptions: [{ ...inferred, category: 'speed' }] }),
+    undefined,
+  )
+  assert.equal(
+    modeControl({ modes, configOptions: [{ ...mode, options: [] }] }),
+    undefined,
+  )
+  assert.equal(
+    modeControl({
+      modes: { ...modes, availableModes: modes.availableModes.slice(0, 1) },
+    }),
+    undefined,
+  )
+  assert.deepEqual(modeControl({ modes, configOptions: [] })?.change('code'), {
+    modeId: 'code',
+  })
+  const toggle = modeControl({
+    configOptions: [
+      {
+        type: 'boolean',
+        category: 'mode',
+        id: 'plan',
+        name: 'Plan',
+        currentValue: true,
+      },
+    ],
+  })
+  assert.deepEqual(toggle?.change('false'), { configId: 'plan', value: false })
+})
+
+test('the settings menu expands recent chats only for the requested agent and workspace', async (t) => {
+  const { s, a, cwd, row } = await fixture(t)
+  const bridge = new NativeBridge(
+    fakeHost({ llm: { registerAdapter() {} }, on() {} }),
+    s,
+  )
+  const params = { session: 'host', agent: a.id, cwd, manage: true }
+  const ids = [row.id]
+  for (let i = 0; i < 7; i++)
+    ids.unshift(s.db.create(a.id, cwd, `recent-${i}`).id)
+  s.db.create('other', cwd, 'another-agent')
+  s.db.create(a.id, tmpdir(), 'another-workspace')
+  const first = await bridge.call('menu', params)
+  assert.deepEqual(
+    first.chats?.map((c) => c.id),
+    ids.slice(0, 5),
+  )
+  assert.equal(first.hasMoreChats, true)
+  const all = await bridge.call('menu', { ...params, chatLimit: 10 })
+  assert.deepEqual(
+    all.chats?.map((c) => c.id),
+    ids,
+  )
+  assert.equal(all.hasMoreChats, false)
+  const exact = await bridge.call('menu', { ...params, chatLimit: ids.length })
+  assert.equal(exact.hasMoreChats, false)
+  assert.throws(() => parseCall('menu', { ...params, chatLimit: -1 }), ZodError)
+})
 
 // Inspect the actual NDJSON, including omitted fields and the boolean tag.
 const peer = `
