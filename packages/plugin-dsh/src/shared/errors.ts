@@ -33,6 +33,9 @@ export const zh = {
   'error.configChanged': 'Agent 配置已变化，请重新选择',
   'error.mode': '此模式不可用',
   'error.option': 'Agent 不支持此选项',
+  'error.sessionOptions': 'Agent 不支持预设会话配置',
+  'error.sessionAlreadyActive': '会话已激活，请直接在当前会话中调整配置',
+  'error.mcpPath': '请为 MCP 服务 {name} 填写可执行文件的绝对路径',
   'error.configuration': 'Agent 未返回有效的会话配置',
   'error.childCancel': '子任务已变化或不允许取消',
   'error.mcp': 'Agent 不支持 MCP {name}',
@@ -199,6 +202,10 @@ export const en = {
   'error.configChanged': 'Agent configuration changed. Select again.',
   'error.mode': 'This mode is unavailable',
   'error.option': 'This agent does not support this option',
+  'error.sessionOptions': 'This agent does not support initial session options',
+  'error.sessionAlreadyActive':
+    'This session is already active. Change its options in the active session.',
+  'error.mcpPath': 'Use an absolute executable path for MCP server {name}',
   'error.configuration':
     'The agent did not return a valid session configuration',
   'error.childCancel': 'The subtask changed or cannot be cancelled',

@@ -229,6 +229,8 @@ export type Menu = {
   questions: VisibleQuestion[]
   cwd?: string
   selected?: Binding | null
+  // Unlike info (the inspected agent), this always belongs to the composer.
+  selectedPromptCapabilities?: acp.PromptCapabilities | null
   info?: acp.InitializeResponse | null
   config: Config | null
   proposal?: Proposal | null

@@ -150,7 +150,10 @@ export function nativeInteractions(
   // instance (never a projection) because DSH scopes requests by object identity.
   const agent = owner as Agent & DshAgent
   return (q, request) => {
-    const signal = AbortSignal.any([turn, request])
+    // The child owns the request lifetime, even on a native DSH card.
+    // Local I/O still requires the live DSH turn and its sandbox.
+    const independent = q.child !== undefined && q.kind !== 'local'
+    const signal = independent ? request : AbortSignal.any([turn, request])
     const live = () =>
       !signal.aborted &&
       ctx.agents.get(owner.id) === owner &&

@@ -74,10 +74,19 @@ test('explicit type=agent auth method succeeds and -32002 on close/delete is ide
   const { s, call, a, cwd } = await fixture(t)
   await call('login', { methodId: 'explicit-agent' })
 
-  // Delete and close of a missing remote session (-32002) succeed cleanly.
-  await call('delete', { sid: 'missing-session' })
+  // The agent forgets a previously active session. A never-opened ID would
+  // short-circuit end() before the wire request.
+  const row = await call('open', { sid: 'missing-session', mode: 'resume' })
   const link = await s.link(a.id, cwd).ready
-  await link.end('missing-session')
+  assert.equal(link.active.get(row.sid), row.id)
+  const requests = t.mock.method(link, 'request')
+  await call('close', { id: row.id })
+  assert.ok(!link.active.has(row.sid))
+  await call('delete', { id: row.id })
+  assert.deepEqual(requests.mock.calls.map((c) => c.arguments[0]), [
+    'session/close',
+    'session/delete',
+  ])
 })
 
 test('fs/read_text_file and terminal/output return -32002 for missing resources', async (t) => {
@@ -116,8 +125,9 @@ test('subagent tracks error payload, current_mode_update and inherited additiona
   assert.equal(list[0].mode, 'architect')
   assert.deepEqual(list[0].error, { code: -32001, message: 'subagent boom' })
   assert.deepEqual(list[0].effectiveAdditionalDirectories, ['/tmp'])
+})
 
-  // Unit check nested inheritance on Children directly.
+test('replayed child directories remain visible but never become live roots', () => {
   const tree = new Children()
   tree.patch(
     'root',
@@ -128,17 +138,35 @@ test('subagent tracks error payload, current_mode_update and inherited additiona
     },
     true,
   )
+  tree.patch('child-a', { sessionId: 'child-b' }, true)
+  const [recorded, nested] = tree.list('root', ['/root-extra'])
+  assert.equal(recorded.cwd, '/workspace/a')
+  assert.deepEqual(recorded.additionalDirectories, ['/extra/a'])
+  assert.deepEqual(nested.effectiveAdditionalDirectories, ['/root-extra'])
+  const roots = () => tree.roots('child-b', '/workspace', ['/root-extra'])
+  assert.deepEqual(roots(), ['/workspace', '/root-extra'])
+
+  tree.patch('root', { sessionId: 'child-a', cwd: '/live' }, false)
+  assert.deepEqual(roots(), ['/live', '/root-extra'])
+  tree.patch(
+    'root',
+    { sessionId: 'child-a', additionalDirectories: ['/shared'] },
+    false,
+  )
+  assert.deepEqual(roots(), ['/live', '/shared'])
   tree.patch(
     'child-a',
-    {
-      sessionId: 'child-b',
-    },
-    true,
+    { sessionId: 'child-b', additionalDirectories: [] },
+    false,
   )
-  assert.deepEqual(tree.roots('child-b', '/workspace', ['/root-extra']), [
-    '/workspace/a',
-    '/extra/a',
-  ])
+  assert.deepEqual(roots(), ['/live'])
+  tree.patch(
+    'child-a',
+    { sessionId: 'child-b', additionalDirectories: null },
+    false,
+  )
+  tree.patch('root', { sessionId: 'child-a', cwd: null }, false)
+  assert.deepEqual(roots(), ['/workspace', '/shared'])
 })
 
 test('tool_call_update preserves existing fields when updated with null or undefined', () => {

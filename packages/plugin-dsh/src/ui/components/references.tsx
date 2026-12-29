@@ -2,6 +2,7 @@ import { t } from '../locales/index.js'
 import type {
   UiContext,
   Channel,
+  State,
   Scope,
   FileReference,
 } from '../types.js'
@@ -14,6 +15,10 @@ import { agentIconComponent } from './icon.js'
 const source = 'acp-file'
 const display = (r: FileItem) =>
   '@"' + r.path + '"' + (r.start ? '#L' + r.start + '-L' + r.end : '')
+function supported(state: State, { kind }: FileItem) {
+  if (kind !== 'image' && kind !== 'audio') return true
+  return !state.offline && state.selectedPromptCapabilities?.[kind] === true
+}
 function reference(session: string, file: FileItem) {
   const label =
     file.name + (file.start ? ' · L' + file.start + '–' + file.end : '')
@@ -83,13 +88,15 @@ export function registerSources(
     order: -10,
     async candidates({ sessionId }, { query, signal }) {
       const bus = channel(sessionId)
-      if (!bus.get().selected || signal.aborted) return []
+      const { selected } = bus.get()
+      if (!selected || signal.aborted) return []
       const range = /#L(\d+)(?:-L?(\d+))?$/i.exec(query)
       const prefix = range ? query.slice(0, range.index) : query
       const files = await bus.request('complete', { prefix }).catch(() => [])
-      if (signal.aborted) return []
+      const state = bus.get()
+      if (signal.aborted || state.selected?.id !== selected.id) return []
       return files
-        .filter((f) => !range || f.kind === 'text')
+        .filter((f) => (!range || f.kind === 'text') && supported(state, f))
         .map((f) => {
           const data = range
             ? {
@@ -110,6 +117,8 @@ export function registerSources(
     },
     onPick({ session, candidate }) {
       const f = JSON.parse(candidate.value!) as FileItem
+      const state = channel(session.sessionId).get()
+      if (!state.selected || !supported(state, f)) return
       if (f.directory)
         return {
           text: (/\s/.test(f.path) ? '@"' : '@') + f.path,

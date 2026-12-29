@@ -201,7 +201,7 @@ function stripCurrentTurn(
 
 type ActivitySource = (
   inputId: string,
-) => Iterable<{ speaker: string; event: Event }>
+) => Iterable<{ chat?: string; speaker: string; event: Event }>
 
 type Tool = Extract<Event, { sessionUpdate: 'tool_call' | 'tool_call_update' }>
 
@@ -230,10 +230,18 @@ function toolDetail(update: Tool) {
 function activityEntries(
   records: ReturnType<ActivitySource>,
   details: boolean,
+  plans: Map<string, Set<string>>,
 ) {
   let recorder: ReturnType<typeof activityRecorder> | undefined
-  for (const { speaker, event } of records) {
+  for (const { speaker, chat = speaker, event } of records) {
     if (event.childId) continue
+    if (event.sessionUpdate === 'plan_update') {
+      const ids = plans.get(chat) ?? new Set<string>()
+      ids.add(event.plan.planId)
+      plans.set(chat, ids)
+    } else if (event.sessionUpdate === 'plan_removed') {
+      if (!plans.get(chat)?.delete(event.planId)) continue
+    }
     recorder ??= activityRecorder(speaker, details ? toolDetail : undefined)
     switch (event.sessionUpdate) {
       case 'agent_message_chunk':
@@ -349,11 +357,14 @@ export function planHandoff(options: {
   )
   // References use positions in the full authorized timeline, not in the delta.
   const timeline: Entry[] = []
+  // Plan IDs are scoped to an ACP chat and can outlive a single input.
+  const plans = new Map<string, Set<string>>()
   let offset = 0
   for (const [index, entry] of visible.entries()) {
     timeline.push(entry)
     if (options.activity && entry.role === 'user' && entry.id) {
-      for (const item of activityEntries(options.activity(entry.id), details))
+      const records = options.activity(entry.id)
+      for (const item of activityEntries(records, details, plans))
         timeline.push(item)
     }
     if (index < visible.length - missed) offset = timeline.length

@@ -189,6 +189,8 @@ export class SessionBinding {
     sid,
     mode,
     chat,
+    configOptions,
+    cwd: previewCwd,
   }: Payload<'bind'>) {
     check(!this.switching.has(session), 'error.switching')
     this.switching.add(session)
@@ -218,6 +220,8 @@ export class SessionBinding {
         return
       }
       const cwd = localRoot(this.ctx, agent)
+      if (configOptions?.length && previewCwd)
+        check(previewCwd === cwd, 'error.cwdChanged')
       const cached = this.db.cached(session, target, cwd)
       const id = chat || (!sid && !fresh && cached)
       const row = id ? this.service.db.get(id) : null
@@ -244,6 +248,7 @@ export class SessionBinding {
           id: id || undefined,
           sid,
           mode,
+          configOptions,
         })
       } finally {
         stopTitleWatch()
