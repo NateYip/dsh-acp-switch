@@ -11,6 +11,7 @@ import {
   type Results,
 } from '../shared/contracts.js'
 import type { GatewayMode } from '../shared/events.js'
+import type { LocalCapabilities } from '../infrastructure/acp/local-tools.js'
 import type { TerminalProvider } from '../infrastructure/acp/terminal-login.js'
 import type { HistoryFactory } from '../infrastructure/acp/session-history.js'
 import {
@@ -67,6 +68,11 @@ export class Service {
   }
   get links() {
     return this.agents.links
+  }
+  requireNativeTurn(capabilities: () => LocalCapabilities) {
+    this.agents.nativeCapabilities = capabilities
+    for (const link of this.links.values())
+      link.tools.nativeCapabilities = capabilities
   }
   setIdleReleaseMinutes(minutes: number) {
     this.agents.setIdleReleaseMinutes(minutes)

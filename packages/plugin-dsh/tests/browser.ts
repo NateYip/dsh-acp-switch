@@ -67,7 +67,7 @@ try {
     )
   await dialog.getByText('高级选项', { exact: true }).click()
   await dialog.locator('[name=name]').fill(name)
-  await dialog.getByLabel('本机工具', { exact: true }).click()
+  assert.equal(await dialog.getByLabel('本机工具', { exact: true }).count(), 0)
   await button('仅添加').click()
   await button('测试连接').click()
   await dialog.getByText(/已连接 · Mock/).waitFor()
@@ -129,12 +129,9 @@ try {
     .waitFor()
   await box.fill('native-terminal')
   await box.press('Enter')
-  await page.getByText('允许本机操作？', { exact: true }).first().waitFor()
-  await page
-    .locator('.acp-native-approval, .acp-question')
-    .getByRole('button', { name: /允许|Allow/ })
-    .first()
-    .click()
+  const nativeApproval = page.locator('[data-approval-scroll]')
+  await nativeApproval.filter({ hasText: 'console.log(121*33)' }).waitFor()
+  await page.getByRole('button', { name: /^(允许一次|允许本次|Allow once)/i }).click()
   await page.getByText('Echo native-terminal').first().waitFor()
   const terminal = page
     .locator('.acp-tool')
@@ -223,15 +220,8 @@ try {
     .waitFor({ state: 'detached' })
   await box.fill('child-approval')
   await box.press('Enter')
-  await page
-    .getByText('允许 Agent 使用工具？', { exact: true })
-    .first()
-    .waitFor()
-  await page
-    .locator('.acp-native-approval, .acp-question')
-    .getByRole('button', { name: /允许|Allow/ })
-    .first()
-    .click()
+  await nativeApproval.filter({ hasText: '检查员' }).waitFor()
+  await page.getByRole('button', { name: /^(允许一次|允许本次|Allow once)/i }).click()
   await page
     .getByText(/权限结果 selected/)
     .first()

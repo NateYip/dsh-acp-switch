@@ -22,6 +22,9 @@ test('clientInfo includes title, systemPrompt passes through and enforces capabi
   const res = await s.prompt(id, { text: 'inspect-session' })
   const info = JSON.parse(res.answer)
   assert.equal(info.clientInfo.title, 'DSH ACP Switch')
+  assert.equal(info.clientCapabilities.fs.readTextFile, true)
+  assert.equal(info.clientCapabilities.fs.writeTextFile, true)
+  assert.equal(info.clientCapabilities.terminal, true)
   assert.deepEqual(info.systemPrompt, {
     mode: 'override',
     content: [{ type: 'text', text: 'You are terse.' }],
@@ -78,7 +81,7 @@ test('explicit type=agent auth method succeeds and -32002 on close/delete is ide
 })
 
 test('fs/read_text_file and terminal/output return -32002 for missing resources', async (t) => {
-  const { s, id, call, question } = await fixture(t, { localTools: true })
+  const { s, id, call, question } = await fixture(t)
   const turn = s.prompt(id, { text: 'missing-file-and-terminal' })
   const q = await question()
   assert.equal(q.kind, 'local')
@@ -90,7 +93,7 @@ test('fs/read_text_file and terminal/output return -32002 for missing resources'
 })
 
 test('sensitive write target flags approval question with sensitiveTarget', async (t) => {
-  const { s, id, call, question } = await fixture(t, { localTools: true })
+  const { s, id, call, question } = await fixture(t)
   const turn = s.prompt(id, { text: 'risky-write' })
   const q = await question()
   assert.equal(q.kind, 'local')

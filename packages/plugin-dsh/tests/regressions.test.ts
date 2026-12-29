@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import type { AgentCancelCause } from '@deepseek-ai/dsh-agent'
 import { TerminalOutput } from '../src/infrastructure/acp/terminal-output.js'
 import { Interactions } from '../src/core/interaction.js'
 import { parseCall } from '../src/shared/contracts.js'
@@ -158,7 +159,7 @@ test('queued inbox messages report exact busyReason, block bind with error.busyQ
   let selection = { provider: 'deepseek', model: 'deepseek-chat' }
   const nextTurn: unknown[] = []
   const nextStep: unknown[] = []
-  let cancelled = 0
+  const cancellations: AgentCancelCause[] = []
   const agent: Agent = {
     id: 'sess-1',
     session: { sessionId: 'sess-1' },
@@ -171,8 +172,8 @@ test('queued inbox messages report exact busyReason, block bind with error.busyQ
         nextStep.length = 0
       },
     },
-    cancel() {
-      cancelled++
+    cancel(cause) {
+      cancellations.push(cause)
       nextTurn.length = 0
       nextStep.length = 0
     },
@@ -218,7 +219,7 @@ test('queued inbox messages report exact busyReason, block bind with error.busyQ
   )
 
   await bridge.call('reset', { session: 'sess-1', disconnect: true })
-  assert.equal(cancelled, 1)
+  assert.deepEqual(cancellations, [{ kind: 'user' }])
   assert.equal(nextTurn.length, 0)
   const resetMenu = await bridge.call('menu', { session: 'sess-1' })
   assert.equal(resetMenu.busy, false)

@@ -6,25 +6,42 @@ import {
   type RequestPermissionRequest,
   type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk'
-import type { Question, LocalRequest } from '../shared/events.js'
+import type {
+  Question,
+  LocalRequest,
+  VisibleQuestion,
+} from '../shared/events.js'
 import type { Payload } from '../shared/contracts.js'
 import { check } from '../shared/check.js'
 import { formSchema } from './form.js'
 
 type Response = RequestPermissionResponse | CreateElicitationResponse
+export type Reply = Omit<Payload<'answer'>, 'request'>
+// Only decline routing before dispatch. A failed or cancelled native request
+// must never create a second, independently answerable plugin card.
+export type InteractionHandler<Q = VisibleQuestion> = (
+  question: Q,
+  signal: AbortSignal,
+) => Promise<Reply> | undefined
 type LocalFlags = { outsideRoot?: boolean; sensitiveTarget?: boolean }
 interface Pending {
   item: Question
+  native?: AbortController
   flags?: LocalFlags
   validate?: ReturnType<typeof formSchema>['validate']
   finish: (value: Response) => void
 }
 export class Interactions {
-  constructor(private changed?: () => void) {}
+  constructor(
+    private changed?: () => void,
+    private dispatch?: InteractionHandler<Question>,
+  ) {}
   pending = new Map<string, Pending>()
   urls = new Map<string, string | undefined>()
   items() {
-    return [...this.pending.values()].map((p) => p.item)
+    return [...this.pending.values()]
+      .filter((p) => !p.native)
+      .map((p) => p.item)
   }
   flagsOf(id: string): LocalFlags | undefined {
     return this.pending.get(id)?.flags
@@ -102,25 +119,48 @@ export class Interactions {
       } else throw RequestError.invalidParams()
     }
     return new Promise((resolve) => {
-      const cancel = () => this.answer(id, { action: 'cancel' })
+      const cancel = () => this.cancelItem(id)
       const finish = (v: Response) => {
         signal?.removeEventListener('abort', cancel)
         this.pending.delete(id)
         this.changed?.()
         resolve(v)
       }
-      this.pending.set(id, { item, flags, validate, finish })
+      const pending: Pending = { item, flags, validate, finish }
+      this.pending.set(id, pending)
+      if (signal?.aborted) return cancel()
+      signal?.addEventListener('abort', cancel, { once: true })
+      if (this.dispatch && item.params.sessionId) {
+        const controller = new AbortController()
+        pending.native = controller
+        try {
+          const task = this.dispatch(item, controller.signal)
+          if (task) {
+            void task
+              .then((reply) => {
+                if (this.pending.has(id)) this.complete(pending, reply)
+              })
+              .catch(cancel)
+          } else delete pending.native
+        } catch {
+          return cancel()
+        }
+      }
       this.changed?.()
-      if (signal?.aborted) cancel()
-      else signal?.addEventListener('abort', cancel, { once: true })
     })
   }
-  answer(
-    id: string,
-    { action, content, optionId }: Omit<Payload<'answer'>, 'request'>,
-  ) {
+  answer(id: string, reply: Reply) {
     const p = this.pending.get(id)
-    check(p, 'error.expired')
+    check(p && !p.native, 'error.expired')
+    this.complete(p, reply)
+  }
+  private cancelItem(id: string) {
+    const p = this.pending.get(id)
+    if (!p) return
+    this.complete(p, { action: 'cancel' })
+    p.native?.abort()
+  }
+  private complete(p: Pending, { action, content, optionId }: Reply) {
     const { item } = p
     if (item.kind === 'permission') {
       if (optionId != null)
@@ -153,11 +193,16 @@ export class Interactions {
       }
     }
   }
+  cancelNative(matches: (sid: string) => boolean) {
+    for (const [id, p] of this.pending) {
+      const sid = p.item.params.sessionId
+      if (p.native && sid && matches(sid)) this.cancelItem(id)
+    }
+  }
   cancel(sid?: string) {
     for (const [id, session] of this.urls)
       if (!sid || sid === session) this.urls.delete(id)
     for (const [id, p] of this.pending)
-      if (!sid || p.item.params.sessionId === sid)
-        this.answer(id, { action: 'cancel' })
+      if (!sid || p.item.params.sessionId === sid) this.cancelItem(id)
   }
 }
