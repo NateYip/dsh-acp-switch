@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.9.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.8.0...v1.9.0) (2026-12-29)
+
+### Features
+
+* **acp:** support session options and initial configuration on new, load and resume ([cc44dfc](https://github.com/NateYip/dsh-acp-switch/commit/cc44dfc78a1f3c18faed799658e5917634c45f6d))
+
 ## [1.8.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.7.4...v1.8.0) (2026-12-29)
 
 ### Features

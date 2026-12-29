@@ -102,6 +102,8 @@ Open **Plugins → Installed plugins → ACP agent switch** or **Plugin settings
 | Default agent | Appears first in the ACP list and is preselected for management when no agent is bound. It does not start automatically or redirect conversations. |
 | Commands | Enter `/` at the start of the composer to list commands or `/acp:` to filter agent commands. Commands run only on send. The group is hidden when disconnected or when the agent provides no commands. |
 | Models | The active ACP session supplies model and reasoning effort options. Switching back restores the previous native model without changing DSH defaults. |
+| Initial options | Connect an agent supporting `session/options`. Under **Agent settings → ACP sessions**, enable **Choose options before creating, loading or resuming a session**, then choose an operation. Only edits are sent; the agent's response determines the actual settings. Edit active sessions directly. |
+| MCP | Stdio servers require absolute executable paths. Older configurations remain editable. HTTP and SSE require agent support. |
 | Attachments | Reference files with `@./` or `@src/main.ts#L5-L20`. Limits per attachment: 256 KB for text, 10 MB for images or binaries, 25 MB for audio. The total limit is 40 MB per turn. |
 | Language | The interface follows DSH in English and Simplified Chinese, with English as the fallback. Agent content stays in its original language. |
 | Session history | Select a local session title for read-only replay. **Load** requests remote replay; **Resume** continues the context only. Neither writes old messages into DSH history. |
@@ -109,6 +111,8 @@ Open **Plugins → Installed plugins → ACP agent switch** or **Plugin settings
 | Activity | File following can be overridden per session. Hiding subagent activity does not hide approval requests. |
 
 **Idle timeout:** Each agent and working directory has an independent 15-minute timeout. Set it to 1–1440 minutes in **Plugin settings → Preferences**, or `0` to disable. Tasks, approvals, sign-ins and active subtasks prevent release. The next message attempts to restore the same session. Agents with live sessions but no resume or load support stay running.
+
+After a user accepts a URL interaction, the plugin waits up to 15 minutes for the optional `elicitation/complete` notification. Expiry only releases the idle timer hold; it does not indicate success or failure.
 
 ## Data storage and permissions
 

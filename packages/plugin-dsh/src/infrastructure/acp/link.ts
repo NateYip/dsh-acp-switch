@@ -139,7 +139,7 @@ export class Link {
       !this.replay.size &&
       !this.login &&
       !this.questions.pending.size &&
-      !this.questions.urls.size &&
+      !this.questions.hasUrls &&
       !this.tools.hasActive() &&
       !this.children.hasActive() &&
       // Never strand a live chat that open() cannot restore after restart.
@@ -284,10 +284,9 @@ exec /bin/sh "$@"
       .onNotification(
         'elicitation/complete',
         ({ params: { elicitationId: id } }) => {
-          const { urls } = this.questions
-          if (!urls.has(id)) return
-          const sid = urls.get(id)
-          urls.delete(id)
+          const entry = this.questions.finishUrl(id)
+          if (!entry) return
+          const sid = entry.sessionId
           this.idle.touch()
           this.db.changed()
           if (!sid) this.noticeKey = 'error.externalComplete'
@@ -482,7 +481,9 @@ exec /bin/sh "$@"
     check(state.revision === revision, 'error.configChanged')
     if (modeId != null) {
       check(
-        state.modes && state.modes.availableModes.some((m) => m.id === modeId),
+        !state.configOptions?.length &&
+          state.modes &&
+          state.modes.availableModes.some((m) => m.id === modeId),
         'error.mode',
       )
       if (state.modes.currentModeId === modeId) return
@@ -691,15 +692,36 @@ exec /bin/sh "$@"
     if (publish) publish(event, seq)
     else this.db.recordActivity(id, event, seq)
   }
-  options() {
-    const { mcpServers, additionalDirectories, systemPrompt } = this.agent
+  private workspace() {
+    const { additionalDirectories } = this.agent
+    if (additionalDirectories.length)
+      check(this.sc.additionalDirectories, 'error.directories')
+    return {
+      cwd: this.cwd,
+      ...(additionalDirectories.length ? { additionalDirectories } : {}),
+    }
+  }
+  async queryOptions(sessionId?: string) {
+    check(this.sc.options, 'error.sessionOptions')
+    if (sessionId) {
+      this.checkRoot(sessionId)
+      check(this.caps.loadSession || this.sc.resume, 'error.restore')
+    }
+    // Deliberately exclude MCP, the history relay and system instructions.
+    return this.request('session/options', {
+      ...this.workspace(),
+      ...(sessionId ? { sessionId } : {}),
+    })
+  }
+  options(configOptions?: Payload<'new'>['configOptions']) {
+    const { mcpServers, systemPrompt } = this.agent
+    if (configOptions?.length) check(this.sc.options, 'error.sessionOptions')
     for (const m of mcpServers)
       if ('type' in m)
         check(this.caps.mcpCapabilities?.[m.type], 'error.mcp', {
           name: String(m.type),
         })
-    if (additionalDirectories.length)
-      check(this.sc.additionalDirectories, 'error.directories')
+      else check(isAbsolute(m.command), 'error.mcpPath', { name: m.name })
     if (systemPrompt) {
       check(this.sc.systemPrompt, 'error.systemPrompt')
       if (systemPrompt.mode === 'override')
@@ -709,9 +731,9 @@ exec /bin/sh "$@"
         )
     }
     return {
-      cwd: this.cwd,
+      ...this.workspace(),
       mcpServers,
-      ...(additionalDirectories.length ? { additionalDirectories } : {}),
+      ...(configOptions?.length ? { configOptions } : {}),
       ...(systemPrompt
         ? {
             systemPrompt: {
@@ -726,19 +748,28 @@ exec /bin/sh "$@"
     row?: Chat | null,
     mode: 'auto' | 'resume' | 'load' = 'auto',
     external?: string,
+    configOptions?: Payload<'new'>['configOptions'],
   ) {
-    return this.idle.run(() => this.openSession(row, mode, external))
+    return this.idle.run(() =>
+      this.openSession(row, mode, external, configOptions),
+    )
   }
   private async openSession(
     row: Chat | null | undefined,
     mode: 'auto' | 'resume' | 'load',
     external?: string,
+    configOptions?: Payload<'new'>['configOptions'],
   ) {
     check(!this.login, 'error.finishLogin')
     const sid = row?.sid ?? external
     if (sid) this.checkRoot(sid)
-    if (sid && this.active.has(sid)) return this.db.get(this.active.get(sid)!)
-    const options = this.options()
+    const existing = (id: string) => {
+      check(!configOptions?.length, 'error.sessionAlreadyActive')
+      return this.db.get(id)
+    }
+    const active = sid && this.active.get(sid)
+    if (active) return existing(active)
+    const options = this.options(configOptions)
     let history = options.mcpServers.some(
       (server) => server.name === 'acp-history',
     )
@@ -746,8 +777,14 @@ exec /bin/sh "$@"
       : await this.openHistory?.().catch(() => undefined)
     try {
       check(!this.closed, 'error.closed')
-      if (sid && this.active.has(sid)) return this.db.get(this.active.get(sid)!)
-      if (history) options.mcpServers = [...options.mcpServers, history.server]
+      const openedMeanwhile = sid && this.active.get(sid)
+      if (openedMeanwhile) return existing(openedMeanwhile)
+      if (history) {
+        check(isAbsolute(history.server.command), 'error.mcpPath', {
+          name: history.server.name,
+        })
+        options.mcpServers = [...options.mcpServers, history.server]
+      }
       const opened = await this.startSession(row, mode, sid, options, history)
       history = undefined // the live session now owns the bridge
       return opened
@@ -800,7 +837,8 @@ exec /bin/sh "$@"
             ...options,
           },
         )
-        result.configOptions ??= replay.configOptions
+        if (!options.configOptions)
+          result.configOptions ??= replay.configOptions
         availableCommands = replay.availableCommands
         notices = replay.notices
         row ??= this.db.create(this.agent.id, this.cwd, sid)
@@ -823,7 +861,8 @@ exec /bin/sh "$@"
         if (early) {
           availableCommands = early.availableCommands
           notices = early.notices
-          result.configOptions ??= early.configOptions
+          if (!options.configOptions)
+            result.configOptions ??= early.configOptions
           this.db.restore(row.id, early.events, false)
           this.early.delete(created.sessionId)
         }

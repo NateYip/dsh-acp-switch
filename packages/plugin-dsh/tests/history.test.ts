@@ -91,6 +91,78 @@ function harness(t: TestContext) {
   return { cwd, service, session, owner, prefs, bridge, run, messages, call }
 }
 
+test('empty load replaces replay without losing native turns or subsequent history pages', (t) => {
+  const {
+    service: { db },
+    cwd,
+    session,
+  } = harness(t)
+  const { id } = db.create('agent', cwd, 'chat')
+  const other = db.create('agent', cwd, 'other')
+  const notice = (message: string) =>
+    ({ sessionUpdate: 'notice', message }) as const
+  const original = notice('original')
+  const seq = db.append(id, original)
+  db.recordActivity(id, original, seq, { session, turn: 1 })
+  db.restore(id, [notice('snapshot')], true)
+  db.restore(id, [], false)
+  assert.deepEqual(db.history(id), [{ ...notice('snapshot'), seq: 1 }])
+
+  db.restore(id, [], true)
+  assert.deepEqual(db.history(id), [])
+  assert.deepEqual(db.events(id), [{ ...original, seq }])
+  assert.deepEqual(db.details(session, 1), [{ ...original, seq }])
+
+  for (let i = 1; i <= 500; i++) db.append(id, notice(String(i)))
+  db.append(other.id, notice('unrelated'))
+  db.restore(id, [notice('resumed')], false)
+  const first = db.history(id)
+  assert.equal(first.length, 500)
+  assert.deepEqual(first[0], { ...notice('1'), seq: 1 })
+  assert.deepEqual(first.at(-1), { ...notice('500'), seq: 500 })
+  assert.deepEqual(db.history(id, first.at(-1)!.seq), [
+    { ...notice('resumed'), seq: 502 },
+  ])
+  assert.deepEqual(db.history(id, 502), [])
+})
+
+test('handoff and history tools only show removals for visible plans in the originating ACP chat', async (t) => {
+  const { service, cwd, session, messages, run, call } = harness(t)
+  const { db } = service
+  const a = db.create('source', cwd, 'a')
+  const b = db.create('source', cwd, 'b')
+  function record(chat: string, event: Event) {
+    const turn = messages.length + 1
+    const id = `request-${turn}`
+    messages.push({ role: 'user', id, content: id })
+    const seq = db.append(chat, event)
+    db.recordActivity(chat, event, seq, { session, turn })
+    db.linkHandoffActivity(session, id, 'same model', [seq])
+  }
+  const remove = { sessionUpdate: 'plan_removed', planId: 'p' } as const
+  record(a.id, {
+    sessionUpdate: 'plan_update',
+    plan: { type: 'markdown', planId: 'p', content: 'Review build' },
+  })
+  record(b.id, remove)
+  record(a.id, { ...remove, planId: 'unknown' })
+  const removals = async () =>
+    (await call('search', { query: 'Removed:' })).items
+  assert.deepEqual(await removals(), [])
+  record(a.id, remove)
+  record(a.id, remove)
+  assert.equal((await removals()).length, 1)
+
+  const target = await service.call('add', {
+    name: 'target',
+    command: process.execPath,
+    args: ['--import', import.meta.resolve('tsx'), resolve('tests/agent.ts')],
+  })
+  const { reply } = await run(target.id, 'continue')
+  assert.match(reply, /Review build[\s\S]*request-4[\s\S]*Removed: p/)
+  assert.equal(reply.match(/Removed:/g)?.length, 1)
+})
+
 test('DSH binds A → B → A: stdio reads complete output and diff, native search sees no recursive tool results', async (t) => {
   const { service, run, bridge, call, session, messages, prefs, owner } =
     harness(t)

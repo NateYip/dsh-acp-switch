@@ -18,6 +18,7 @@ export type SessionMethod =
   | 'terminalLogin'
   | 'loginIO'
   | 'logout'
+  | 'options'
   | 'new'
   | 'list'
   | 'open'
@@ -181,8 +182,10 @@ export class SessionService {
         await l.request('logout', {})
         l.close()
         return
+      case 'options':
+        return l.queryOptions(row?.sid ?? p.sid)
       case 'new':
-        return l.open()
+        return l.open(undefined, 'auto', undefined, p.configOptions)
       case 'list':
         check(l.sc.list, 'error.list')
         return l.request('session/list', {
@@ -197,7 +200,8 @@ export class SessionService {
         l.checkRoot(sid)
         const known =
           row ?? db.list(dir).find((c) => c.agent === agent && c.sid === sid)
-        if (method === 'open') return l.open(known, p.mode, sid)
+        if (method === 'open')
+          return l.open(known, p.mode, sid, p.configOptions)
         if (method === 'rename') {
           check(l.sc.title, 'error.rename')
           const { title } = await l.request('session/set_title', {

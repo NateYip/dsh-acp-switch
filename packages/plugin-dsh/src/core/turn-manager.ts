@@ -119,7 +119,9 @@ export class TurnManager {
         if (access)
           s.access = {
             interact: (question, signal) =>
-              turn.cancelled
+              turn.cancelled &&
+              (question.params.sessionId === row.sid ||
+                question.kind === 'local')
                 ? Promise.resolve({ action: 'cancel' })
                 : access.interact(question, signal),
             local: () => {
@@ -158,7 +160,7 @@ export class TurnManager {
         } finally {
           delete s.access
           if (access)
-            l.questions.cancelNative((sid) => l.children.root(sid) === row.sid)
+            l.questions.endNativeTurn(row.sid, (sid) => l.children.root(sid))
           s.history?.end()
           clearTimeout(turn.grace)
           delete s.collect
@@ -226,8 +228,9 @@ export class TurnManager {
         const session = l.sessions.get(row.sid)
         session?.history?.end()
         if (session?.access)
-          l.questions.cancelNative((sid) => l.children.root(sid) === row.sid)
+          l.questions.endNativeTurn(row.sid, (sid) => l.children.root(sid))
       }
+      // Descendants stay answerable until their own cancellation or close.
       l.questions.cancel(row.sid)
       l.tools.close(row.sid)
     }

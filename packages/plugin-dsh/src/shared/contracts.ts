@@ -26,6 +26,19 @@ const scope = z.object({
 const session = scope.extend({ session: id })
 const chat = scope.extend({ id })
 const remote = scope.extend({ sid: id.optional() })
+const configOptions = z
+  .array(
+    z.union([
+      z.strictObject({ configId: id, value: z.string() }),
+      z.strictObject({
+        configId: id,
+        type: z.literal('boolean'),
+        value: z.boolean(),
+      }),
+    ]),
+  )
+  .refine((list) => new Set(list.map((o) => o.configId)).size === list.length)
+  .optional()
 const value = z.union([
   z.string(),
   z.boolean(),
@@ -58,6 +71,7 @@ const schemas = {
     chat: id.optional(),
     sid: id.optional(),
     mode: mode.optional(),
+    configOptions,
   }),
   reconnect: session,
   reset: session.extend({
@@ -138,9 +152,10 @@ const schemas = {
     cancel: z.boolean().optional(),
   }),
   logout: scope,
-  new: scope,
+  options: remote,
+  new: scope.extend({ configOptions }),
   list: scope.extend({ cursor: z.string().nullish() }),
-  open: remote.extend({ mode: mode.optional() }),
+  open: remote.extend({ mode: mode.optional(), configOptions }),
   delete: remote,
 }
 export type Method = keyof typeof schemas
@@ -195,6 +210,7 @@ export interface Results {
     status: 'running' | 'success' | 'failed' | 'cancelled'
   }
   logout: void
+  options: acp.AgentRequestResponsesByMethod['session/options']
   new: Chat
   list: acp.ListSessionsResponse
   open: Chat

@@ -37,7 +37,21 @@ export class Interactions {
     private dispatch?: InteractionHandler<Question>,
   ) {}
   pending = new Map<string, Pending>()
-  urls = new Map<string, string | undefined>()
+  private urls = new Map<
+    string,
+    { sessionId?: string; timer?: NodeJS.Timeout }
+  >()
+  get hasUrls() {
+    return this.urls.size > 0
+  }
+  finishUrl(id: string) {
+    const entry = this.urls.get(id)
+    if (entry) {
+      clearTimeout(entry.timer)
+      this.urls.delete(id)
+    }
+    return entry
+  }
   items() {
     return [...this.pending.values()]
       .filter((p) => !p.native)
@@ -101,7 +115,7 @@ export class Interactions {
           this.urls.has(p.elicitationId)
         )
           throw RequestError.invalidParams()
-        this.urls.set(p.elicitationId, sessionId)
+        this.urls.set(p.elicitationId, { sessionId })
         item = { id, kind, params: { ...p, sessionId, toolCallId } }
       } else if (CreateElicitationRequest.isForm(p)) {
         const result = formSchema(p.requestedSchema)
@@ -183,25 +197,40 @@ export class Interactions {
         check(p.validate(content), 'error.required')
         p.finish({ action, content })
       } else {
-        if (
-          action !== 'accept' &&
-          item.kind === 'elicitation' &&
-          item.params.mode === 'url'
-        )
-          this.urls.delete(item.params.elicitationId)
+        if (item.kind === 'elicitation' && item.params.mode === 'url') {
+          const id = item.params.elicitationId
+          const entry = this.urls.get(id)
+          if (action !== 'accept') this.finishUrl(id)
+          else if (entry) {
+            // Completion is optional. Only pin the connection for a bounded
+            // time after consent; never expire a still-unanswered question.
+            entry.timer = setTimeout(() => {
+              this.finishUrl(id)
+              this.changed?.()
+            }, 15 * 60_000)
+            entry.timer.unref()
+          }
+        }
         p.finish({ action })
       }
     }
   }
-  cancelNative(matches: (sid: string) => boolean) {
+  endNativeTurn(root: string, rootOf: (sid: string) => string) {
     for (const [id, p] of this.pending) {
       const sid = p.item.params.sessionId
-      if (p.native && sid && matches(sid)) this.cancelItem(id)
+      if (!sid) continue
+      // Local I/O borrows the turn's backend and cannot outlive it. Child
+      // permissions and elicitations, including native cards, can.
+      if (
+        (p.native && sid === root) ||
+        (p.item.kind === 'local' && rootOf(sid) === root)
+      )
+        this.cancelItem(id)
     }
   }
   cancel(sid?: string) {
-    for (const [id, session] of this.urls)
-      if (!sid || sid === session) this.urls.delete(id)
+    for (const [id, entry] of this.urls)
+      if (!sid || sid === entry.sessionId) this.finishUrl(id)
     for (const [id, p] of this.pending)
       if (!sid || p.item.params.sessionId === sid) this.cancelItem(id)
   }

@@ -168,6 +168,43 @@ test('planHandoff falls back cleanly after DSH compaction and respects skipIniti
   assert.equal(disabledPlan.prefix, undefined)
 })
 
+test('plan removal checks the full visible timeline, including turns before the handoff delta', () => {
+  const messages = ['create', 'remove'].map((id) => ({ ...userMsg(id), id }))
+  const mark = buildWatermark(extractTranscript(messages.slice(0, 1)))
+  const project = (startInput?: string) =>
+    planHandoff({
+      messages,
+      currentInputCount: 0,
+      enabled: true,
+      mark: { ...mark, startInput },
+      activity: (id) => [
+        {
+          speaker: 'A',
+          event:
+            id === 'create'
+              ? {
+                  sessionUpdate: 'plan_update',
+                  plan: {
+                    type: 'markdown',
+                    planId: 'p',
+                    content: 'first plan',
+                  },
+                }
+              : { sessionUpdate: 'plan_removed', planId: 'p' },
+        },
+      ],
+    })
+  const delta = project()
+  assert.doesNotMatch(delta.prefix!, /first plan/)
+  assert.match(delta.prefix!, /Removed: p/)
+  const limited = project('remove')
+  assert.doesNotMatch(limited.prefix!, /Removed:/)
+  assert.deepEqual(
+    limited.timeline.map((entry) => entry.text),
+    ['remove'],
+  )
+})
+
 test('long history preserves exact text, tool identity and status without duplicating the current prompt', () => {
   const long = '  start\r\n' + 'A'.repeat(25000) + 'end  '
   const plan = planHandoff({

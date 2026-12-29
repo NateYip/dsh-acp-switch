@@ -185,6 +185,28 @@ test('permissions, external confirmations and terminal sign-in pin an otherwise 
   assert.ok(link.closed)
 })
 
+test('optional URL completion only pins the connection after consent for a bounded time', async (t) => {
+  const { s, row, link, tick } = await setup(t)
+  s.setIdleReleaseMinutes(1)
+  const pending = link.questions.ask('elicitation', {
+    mode: 'url',
+    sessionId: row.sid,
+    message: 'Sign in',
+    elicitationId: 'external',
+    url: 'https://example.org/',
+  })
+  tick(30 * minute)
+  assert.ok(!link.closed)
+  link.questions.answer(link.questions.items()[0].id, { action: 'accept' })
+  assert.deepEqual(await pending, { action: 'accept' })
+  tick(15 * minute)
+  assert.equal(link.questions.hasUrls, false)
+  assert.equal(link.questions.finishUrl('external'), undefined)
+  assert.ok(!link.closed)
+  tick(minute)
+  assert.ok(link.closed)
+})
+
 test('active local terminals and remote tools are protected outside a prompt', async (t) => {
   const { s, row, link, tick } = await setup(t)
   s.setIdleReleaseMinutes(1)

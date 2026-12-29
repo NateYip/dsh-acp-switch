@@ -10,7 +10,7 @@ import type {
 import type { Event, Publish, Answer } from '../shared/events.js'
 import { problem, codeOf, formatMessage } from '../shared/check.js'
 import { fromDSH } from './references.js'
-import { localRoot } from './session-binding.js'
+import { localRoot, provider as acpProvider } from './session-binding.js'
 import { nativeTurn } from './native-interactions.js'
 import {
   buildWatermark,
@@ -59,18 +59,47 @@ export class Adapter {
   async listModels() {
     return []
   }
-  async resolveModel(provider: string, id: string) {
+  private supportsImages(provider: string, id: string) {
+    if (provider !== acpProvider) return false
+    // SessionBinding.route uses the display name, not the ACP agent ID.
+    // DSH supplies no session ID here. For indistinguishable live routes,
+    // advertise only what every selected agent/workspace pair supports.
+    const agents = new Set(
+      this.bridge.db.agents
+        .filter((agent) => id === 'ACP · ' + agent.name)
+        .map((agent) => agent.id),
+    )
+    if (!agents.size) return false
+    const matches = this.bridge.active().filter((row) => agents.has(row.agent))
+    const live = matches.filter((row) => this.bridge.ctx.agents.get(row.session))
+    const routes = live.length ? live : matches
+    return (
+      routes.length > 0 &&
+      routes.every(({ agent, cwd }) => {
+        const link = this.bridge.service.link(agent, cwd, false)
+        return !link?.closed && link?.caps.promptCapabilities?.image === true
+      })
+    )
+  }
+  private model(provider: string, id: string) {
     return {
       provider,
       id,
       name: id,
-      inputModalities: ['text', 'image'],
+      inputModalities: this.supportsImages(provider, id)
+        ? (['text', 'image'] as const)
+        : (['text'] as const),
+    }
+  }
+  async resolveModel(provider: string, id: string) {
+    return {
+      ...this.model(provider, id),
       context: { contextWindow: ACP_PASS_THROUGH_CONTEXT_WINDOW },
     }
   }
   async prepareCall(provider: string, id: string) {
     return {
-      model: { provider, id, name: id, inputModalities: ['text', 'image'] },
+      model: this.model(provider, id),
       stream: (options: StreamOptions) => this.bridge.stream(options),
     }
   }

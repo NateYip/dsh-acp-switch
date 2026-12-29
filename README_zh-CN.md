@@ -102,6 +102,8 @@ dsh plugin --profile web add dsh-acp-switch
 | 默认 Agent | 在 ACP 列表中置顶，未绑定会话时默认选中用于管理。不会自动启动或接管对话。 |
 | 指令 | 在输入框行首输入 `/` 查看可用指令，输入 `/acp:` 筛选 Agent 指令。发送后才执行。断开连接或 Agent 未提供指令时，该分组隐藏。 |
 | 模型 | 模型与推理强度选项由当前 ACP 会话提供。切回原生 Agent 时恢复先前的模型，不改变 DSH 全局默认值。 |
+| 初始配置 | 连接支持 `session/options` 的 Agent 后，在 **Agent 设置 → ACP 会话** 勾选「新建、加载或恢复会话前先选择配置」，再选择相应操作。仅提交改动，最终以 Agent 返回的配置为准。已激活的会话请直接修改当前配置。 |
+| MCP | 高级配置中的 stdio 服务必须提供可执行文件的绝对路径；旧配置仍可编辑。HTTP 和 SSE 需要 Agent 声明支持。 |
 | 附件 | 使用 `@./` 或 `@src/main.ts#L5-L20` 引用文件。单个文本附件上限为 256 KB，图片和二进制文件为 10 MB，音频为 25 MB。每轮合计不超过 40 MB。 |
 | 语言 | 界面支持简体中文和英文，随 DSH 语言设置切换。其他语言使用英文界面，Agent 返回的内容保留原文。 |
 | 会话历史 | 选择本地会话标题可查看只读回放。**加载** 请求远端回放，**恢复** 仅接续上下文。两者均不会向 DSH 历史写入旧消息。 |
@@ -109,6 +111,8 @@ dsh plugin --profile web add dsh-acp-switch
 | 活动显示 | 可按会话设置是否跟随工具打开文件。隐藏子任务活动不会隐藏审批请求。 |
 
 **空闲回收**：插件按 Agent 和工作目录分别计时，默认空闲 15 分钟后退出进程。在 **插件设置 → 通用偏好** 中可设为 1–1440 分钟，`0` 表示禁用。任务、审批、登录或子任务尚未结束时不会回收。下次发送消息时，插件会尝试恢复原会话。若 Agent 不支持恢复或加载，存在活动会话的进程将保留。
+
+同意打开外部链接后，插件最多等待 15 分钟接收可选的 `elicitation/complete` 通知。超时仅解除这次交互对空闲回收的阻止，不会把外部操作判为成功或失败。
 
 ## 数据存储与权限
 
@@ -135,6 +139,7 @@ dsh plugin --profile web add dsh-acp-switch
 ## 参考资料
 
 - [本地 ACP 参考文档](docs/ACP/) 涵盖初始化、认证、会话、轮次、内容、工具调用和交互。协议要求以 [ACP v1 官方规范](https://agentclientprotocol.com/protocol/v1/overview) 为准。
+- [ACP v1 客户端合规核对表](docs/acp-client-conformance.md) 列出 MUST / SHOULD 条款、测试入口与需宿主实测的项目。
 - [RPC 契约](packages/plugin-dsh/src/shared/contracts.ts)、[宿主接口](packages/plugin-dsh/src/host/dsh.ts)、[前端接口](packages/plugin-dsh/src/ui/types.ts)、[宿主/前端边界](packages/plugin-dsh/src/host/bridge.ts)。
 - [插件索引](docs/index.json) 与 [组合包图标](docs/icons/dsh-acp-switch.svg)。
 

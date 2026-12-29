@@ -2,13 +2,17 @@ import { check, codeOf, problem } from '../../shared/check.js'
 import { config, key, savedAgent, type Agent } from '../../shared/schemas.js'
 import { z } from 'zod'
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 const sensitive =
   /token|password|passwd|secret|api[-_]?key|authorization|cookie|credential|private[-_]?key/i
 function validate(a: z.output<typeof config>) {
   check(!Object.keys(a.env).some((k) => sensitive.test(k)), 'error.sensitive')
   for (const s of a.mcpServers) {
+    // Validate on save, not while decoding the store: legacy entries must
+    // remain editable without invalidating every other agent.
+    if ('command' in s)
+      check(isAbsolute(s.command), 'error.mcpPath', { name: s.name })
     check(
       !('env' in s ? s.env : s.headers).some((p) => sensitive.test(p.name)),
       'error.mcpSecret',

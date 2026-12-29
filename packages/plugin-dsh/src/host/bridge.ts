@@ -308,6 +308,10 @@ export class NativeBridge extends SessionBinding {
         turns: Object.keys(turnVersions).map(Number),
         turnVersions,
         selected: selected ?? null,
+        selectedPromptCapabilities:
+          selectedLink && !selectedLink.closed
+            ? (selectedLink.caps.promptCapabilities ?? null)
+            : null,
         cwd,
         agents: this.service.db.agents.map((a) =>
           p.manage ? a : { id: a.id, name: a.name, registryId: a.registryId },
