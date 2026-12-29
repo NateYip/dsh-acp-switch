@@ -3,7 +3,7 @@ export const zh = {
   'settings.globalPath':
     '管理所有 Agent、默认偏好和本地网关，请前往侧边栏「插件 → 已安装插件 → ACP Agent 切换」。',
   'settings.removeSecret': '删除钥匙串变量 {name}？',
-  'settings.emptyWorkspace': '此工作区还没有 {name} 的会话。',
+  'settings.emptyWorkspace': '插件还未在此工作区记录 {name} 的会话。',
   'settings.viewHistory': '查看记录 · {id}',
   'settings.connected': '已连接 · {name} · ACP v{version}',
   'settings.gateway': '本地网关 · {address}',
@@ -20,14 +20,20 @@ export const zh = {
     '确认以下程序和追加参数。登录成功将重新连接此工作区的 Agent，关闭面板会取消登录。',
   'settings.gatewayWarning':
     '仅本次运行有效。持有令牌的本机程序可向已绑定的工作区发送任务。',
-  'settings.deleteConfirm': '删除远端会话和本地 ACP 记录？DSH 原生记录保留。',
-  'settings.forgetConfirm': '移除本地 ACP 记录？远端和 DSH 原生记录保留。',
+  'settings.deleteConfirm':
+    '删除 {name} 中的会话及其插件记录？DSH 原生记录将保留。',
+  'settings.forgetConfirm':
+    '仅移除插件记录？{name} 中的会话和 DSH 原生记录将保留。',
   'settings.credentials': '凭据只存入系统钥匙串。保存后重新连接生效。',
-  'settings.emptyHistory': '暂无记录。仅恢复远端上下文时不会回放历史。',
+  'settings.emptyHistory': '插件暂无记录。仅恢复 Agent 上下文时不会回放历史。',
   'settings.loginSuccess': '已完成登录，请选择使用此 Agent',
   'settings.removeConfirm': '移除 Agent 配置与钥匙串变量？',
   'settings.variable': '变量名，例如 API_KEY',
-  'settings.openFiles': '跟随工具打开工作区文件',
+  'settings.openFiles': '自动打开 Agent 操作的文件',
+  'settings.openFilesHint':
+    '仅对当前会话生效。工具报告文件位置时，在右侧栏打开工作区内的文件并定位到相应行。',
+  'settings.openFilesDefault':
+    '默认在右侧栏打开工具报告的工作区文件。可在单个会话中单独设置。',
   'settings.saveKeychain': '保存到钥匙串并断开',
   'settings.use': '使用此 Agent',
   'settings.environment': '由启动环境变量管理',
@@ -41,15 +47,14 @@ export const zh = {
   'settings.auth': '登录与钥匙串',
   'settings.unknownAuth': '登录状态未知',
   'settings.sessions': 'ACP 会话',
-  'settings.noRemote': '没有远端会话',
-  'settings.continue': '继续当前会话',
+  'settings.noRemote': '{name} 未返回此工作区的会话。',
   'settings.logoutSuccess': '已退出登录',
   'settings.signInRequired': '需要登录',
   'settings.noSignIn': '无需登录',
   'settings.logout': '退出登录',
   'settings.more': '加载更多',
-  'settings.localHistory': '返回本地',
-  'settings.remoteHistory': '远端历史',
+  'settings.pluginSessions': '插件会话',
+  'settings.agentSessions': '{name} 会话',
   'settings.newSession': '新建会话',
   'settings.previewOptions': '新建、加载或恢复会话前先选择配置',
   'settings.initialHint': '只提交本次修改。切换模型后，可用选项可能变化。',
@@ -66,8 +71,7 @@ export const zh = {
   'settings.sessionActive': '当前会话活跃',
   'settings.testConnection': '测试连接',
   'settings.switchNative': '切回原生',
-  'settings.follow': '跟随工具',
-  'settings.connection': '连接详情',
+  'settings.capabilities': 'Agent 能力',
   'settings.copyFailed': '复制失败',
   'settings.copyToken': '复制令牌',
   'settings.signedIn': '已登录',
@@ -134,7 +138,8 @@ export const en = {
   'settings.globalPath':
     'To manage all agents, defaults and the local gateway, go to Plugins → Installed plugins → ACP agent switch in the sidebar.',
   'settings.removeSecret': 'Delete {name} from the keychain?',
-  'settings.emptyWorkspace': 'No sessions for {name} in this workspace.',
+  'settings.emptyWorkspace':
+    'The plugin has no sessions for {name} in this workspace.',
   'settings.viewHistory': 'View history · {id}',
   'settings.connected': 'Connected · {name} · ACP v{version}',
   'settings.gateway': 'Local gateway · {address}',
@@ -152,18 +157,22 @@ export const en = {
   'settings.gatewayWarning':
     'Only active for this run. Local programs with the token can send tasks to linked workspaces.',
   'settings.deleteConfirm':
-    'Delete the remote session and local ACP history? Native DSH history will be kept.',
+    'Delete the session from {name} and remove its plugin history? Native DSH history will be kept.',
   'settings.forgetConfirm':
-    'Remove local ACP history? Remote and native DSH history will be kept.',
+    'Remove only the plugin history? The session in {name} and native DSH history will be kept.',
   'settings.credentials':
     'Credentials are stored only in the system keychain. Reconnect after saving to apply changes.',
   'settings.emptyHistory':
-    'No history. Resuming only the remote context does not replay past messages.',
+    'No plugin history. Resuming only the agent context does not replay past messages.',
   'settings.loginSuccess': 'Signed in. Select “Use this agent” to continue.',
   'settings.removeConfirm':
     'Remove this agent’s configuration and keychain variables?',
   'settings.variable': 'Variable name, e.g. API_KEY',
-  'settings.openFiles': 'Open workspace files as tools use them',
+  'settings.openFiles': 'Automatically open files the agent uses',
+  'settings.openFilesHint':
+    'This session only. When a tool reports a workspace file, open it in the right sidebar at the reported line, if available.',
+  'settings.openFilesDefault':
+    'Open workspace files reported by tools in the right sidebar by default. You can override this per session.',
   'settings.saveKeychain': 'Save to keychain and disconnect',
   'settings.use': 'Use this agent',
   'settings.environment': 'Managed by environment variables set at startup',
@@ -177,15 +186,14 @@ export const en = {
   'settings.auth': 'Sign-in and keychain',
   'settings.unknownAuth': 'Sign-in status unknown',
   'settings.sessions': 'ACP sessions',
-  'settings.noRemote': 'No remote sessions',
-  'settings.continue': 'Continue session',
+  'settings.noRemote': '{name} returned no sessions for this workspace.',
   'settings.logoutSuccess': 'Signed out',
   'settings.signInRequired': 'Sign-in required',
   'settings.noSignIn': 'No sign-in required',
   'settings.logout': 'Sign out',
   'settings.more': 'Load more',
-  'settings.localHistory': 'Back to local',
-  'settings.remoteHistory': 'Remote history',
+  'settings.pluginSessions': 'Plugin sessions',
+  'settings.agentSessions': '{name} sessions',
   'settings.newSession': 'New session',
   'settings.previewOptions':
     'Choose options before creating, loading or resuming a session',
@@ -206,8 +214,7 @@ export const en = {
   'settings.sessionActive': 'Current session active',
   'settings.testConnection': 'Test connection',
   'settings.switchNative': 'Switch back to DSH',
-  'settings.follow': 'Follow tools',
-  'settings.connection': 'Connection details',
+  'settings.capabilities': 'Agent capabilities',
   'settings.copyFailed': 'Copy failed',
   'settings.copyToken': 'Copy token',
   'settings.signedIn': 'Signed in',

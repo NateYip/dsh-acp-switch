@@ -228,10 +228,40 @@ try {
     .waitFor()
   await picker.click()
   await page.getByText('Agent 设置', { exact: true }).first().click()
+  const pluginTab = dialog.getByRole('tab', { name: '插件会话', exact: true })
+  const agentTab = dialog.getByRole('tab', {
+    name: `${name} 会话`,
+    exact: true,
+  })
+  assert.equal(await pluginTab.getAttribute('aria-selected'), 'true')
+  await agentTab.click()
+  const agentPanel = dialog.getByRole('tabpanel', { name: `${name} 会话` })
+  const agentTitle = agentPanel.getByText('测试历史', { exact: true }).first()
+  await agentTitle.waitFor()
+  assert.equal(await agentTitle.getAttribute('title'), '测试历史')
+  assert.equal(await agentTitle.evaluate((el) => !!el.closest('button')), false)
+  await agentPanel.getByRole('button', { name: '加载更多' }).click()
+  await agentPanel.getByText('测试历史', { exact: true }).nth(1).waitFor()
+  await pluginTab.click()
+  await dialog.getByRole('tabpanel', { name: '插件会话' }).waitFor()
   await button('改名').click()
-  await dialog.getByLabel('ACP 会话标题').fill('改名   回归')
+  const suffix = '长会话标题'.repeat(20)
+  await dialog.getByLabel('ACP 会话标题').fill(`改名   回归${suffix}`)
   await button('保存').click()
-  await dialog.getByText('改名 回归', { exact: true }).first().waitFor()
+  const title = dialog.getByText(`改名 回归${suffix}`, { exact: true }).first()
+  await title.waitFor()
+  assert.equal(await title.getAttribute('title'), `改名 回归${suffix}`)
+  assert(
+    await title.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return (
+        !!el.closest('button') &&
+        el.scrollWidth > el.clientWidth &&
+        style.whiteSpace === 'nowrap' &&
+        style.textOverflow === 'ellipsis'
+      )
+    }),
+  )
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
   await picker.click()
