@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { display, language, t } from '../locales/index.js'
 import {
   Button,
+  Checkbox,
   Input,
   StateDot,
   Switch,
@@ -12,7 +13,11 @@ import {
   IconChevronLeftOutlineRegular as Back,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { formatCommand } from '../../shared/command.js'
-import { choices, modelControls } from '../../shared/model-options.js'
+import {
+  choices,
+  initialValues,
+  modelControls,
+} from '../../shared/model-options.js'
 import { Activity } from './messages.js'
 import { LoginAction } from './login-terminal.js'
 import { AgentIcon } from './icon.js'
@@ -22,7 +27,7 @@ import type { Props } from '../types.js'
 import type { StoredEvent, Chat, Config } from '../../shared/events.js'
 import type { Agent } from '../../shared/schemas.js'
 import type { Params } from '../../shared/contracts.js'
-import type { SessionInfo } from '@agentclientprotocol/sdk'
+import type { SessionInfo, SessionConfigOption } from '@agentclientprotocol/sdk'
 type Bind = Omit<Params<'bind'>, 'session'>
 function Choice({
   label,
@@ -77,15 +82,17 @@ function Options({
   action,
   disabled,
   modelFallback,
+  edits,
 }: {
-  session?: Config | null
+  session?: Partial<Config> | null
   action: (p: Pick<Params<'config'>, 'configId' | 'value' | 'modeId'>) => void
   disabled?: boolean
   modelFallback?: boolean
+  edits?: ReadonlyMap<string, string | boolean>
 }) {
   const options = session?.configOptions ?? []
-  const { model, effort } = modelControls(modelFallback ? [] : options)
-  const m = options.some((o) => o.category === 'mode') ? null : session?.modes
+  const { model, effort } = modelControls(modelFallback || edits ? [] : options)
+  const m = options.length ? null : session?.modes
   return (
     <>
       {m && (
@@ -115,8 +122,17 @@ function Options({
             key={o.id}
             title={o.description ?? undefined}
           >
-            <span className="acp-grow">{o.name}</span>
-            {o.type === 'boolean' ? (
+            {!(o.type === 'boolean' && edits) && (
+              <span className="acp-grow">{o.name}</span>
+            )}
+            {o.type === 'boolean' && edits ? (
+              <Checkbox
+                label={o.name}
+                disabled={disabled}
+                checked={Boolean(edits.get(o.id) ?? o.currentValue)}
+                onChange={set}
+              />
+            ) : o.type === 'boolean' ? (
               <Switch
                 label={o.name}
                 disabled={disabled}
@@ -126,7 +142,7 @@ function Options({
             ) : (
               <Choice
                 label={o.name}
-                value={o.currentValue}
+                value={String(edits?.get(o.id) ?? o.currentValue)}
                 disabled={disabled}
                 onChange={set}
                 items={choices(o, t).map((x) => ({
@@ -291,6 +307,35 @@ function History({
     } | null>(null)
   const caps = s.info?.agentCapabilities,
     sc = caps?.sessionCapabilities
+  const [preview, setPreview] = useState(false)
+  const [setup, setSetup] = useState<{
+    target: Bind
+    options: SessionConfigOption[]
+    label: string
+  } | null>(null)
+  const [edits, setEdits] = useState(new Map<string, string | boolean>())
+  const start = (target: Bind, label: string) => {
+    if (
+      !preview ||
+      !sc?.options ||
+      (!target.fresh && !caps?.loadSession && !sc.resume) ||
+      (s.active &&
+        current &&
+        (target.chat === current.id || target.sid === current.sid))
+    )
+      return bind(target)
+    return bus.run(
+      'options',
+      { id: target.chat, sid: target.sid },
+      (result) => {
+        const options = (result.configOptions ?? []).filter(
+          (o) => o.type === 'select' || o.type === 'boolean',
+        )
+        setEdits(new Map())
+        setSetup({ target, label, options })
+      },
+    )
+  }
   const [editing, edit] = useState<{ sid: string; title: string } | null>(null)
   const rename = (sid: string, title?: string | null, blocked = false) =>
     sc?.title && (
@@ -323,6 +368,66 @@ function History({
   const del = (params: Params<'delete'>) =>
     confirm(t('settings.deleteConfirm')) &&
     bus.run('delete', params, () => list(null))
+  if (setup && sc?.options)
+    return (
+      <section className="acp-group">
+        <strong>{setup.label}</strong>
+        <small>
+          {t(
+            setup.options.length
+              ? 'settings.initialHint'
+              : 'settings.noOptions',
+          )}
+        </small>
+        <Options
+          disabled={disabled}
+          session={{ configOptions: setup.options }}
+          edits={edits}
+          action={({ configId, value }) => {
+            if (configId && value !== undefined)
+              setEdits((prev) => new Map(prev).set(configId, value))
+          }}
+        />
+        <div className="acp-actions">
+          <Button disabled={s.pending} onClick={() => setSetup(null)}>
+            {t('settings.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={disabled}
+            onClick={async () => {
+              const configOptions = initialValues(setup.options, edits)
+              const result = await bus.run('bind', {
+                agent: a.id,
+                ...setup.target,
+                configOptions,
+              })
+              if (!result.ok) return
+              setSetup(null)
+              const actual = bus.get().config?.configOptions
+              if (
+                configOptions.some(
+                  ({ configId, value }) =>
+                    !actual?.some(
+                      (o) => o.id === configId && o.currentValue === value,
+                    ),
+                )
+              )
+                bus.update({ message: () => t('settings.initialChanged') })
+              else bus.close()
+            }}
+          >
+            {t(
+              setup.target.fresh
+                ? 'settings.newSession'
+                : setup.target.mode === 'load'
+                  ? 'settings.load'
+                  : 'settings.resume',
+            )}
+          </Button>
+        </div>
+      </section>
+    )
   if (record)
     return (
       <section className="acp-group">
@@ -364,11 +469,19 @@ function History({
           size="sm"
           variant="outline"
           disabled={disabled}
-          onClick={() => bind({ fresh: true })}
+          onClick={() => start({ fresh: true }, t('settings.newSession'))}
         >
           {t('settings.newSession')}
         </Button>
       </div>
+      {sc?.options && (
+        <Checkbox
+          label={t('settings.previewOptions')}
+          checked={preview}
+          disabled={disabled}
+          onChange={setPreview}
+        />
+      )}
       {editing && sc?.title && (
         <form
           className="acp-line"
@@ -437,7 +550,12 @@ function History({
                   <Button
                     size="sm"
                     disabled={blocked}
-                    onClick={() => bind({ mode: 'load', sid: x.sessionId })}
+                    onClick={() =>
+                      start(
+                        { mode: 'load', sid: x.sessionId },
+                        x.title || x.sessionId,
+                      )
+                    }
                   >
                     {t('settings.load')}
                   </Button>
@@ -446,7 +564,12 @@ function History({
                   <Button
                     size="sm"
                     disabled={blocked}
-                    onClick={() => bind({ mode: 'resume', sid: x.sessionId })}
+                    onClick={() =>
+                      start(
+                        { mode: 'resume', sid: x.sessionId },
+                        x.title || x.sessionId,
+                      )
+                    }
                   >
                     {t('settings.resume')}
                   </Button>
@@ -501,7 +624,7 @@ function History({
                 <Button
                   size="sm"
                   disabled={disabled}
-                  onClick={() => bind({ chat: c.id })}
+                  onClick={() => start({ chat: c.id }, c.title || c.sid)}
                 >
                   {t('settings.resume')}
                 </Button>
@@ -661,10 +784,7 @@ export function Manage({ s, bus }: Props) {
           </Button>
         )}
         {current && s.info && (
-          <Button
-            disabled={disabled}
-            onClick={() => bus.run('disconnect', {})}
-          >
+          <Button disabled={disabled} onClick={() => bus.run('disconnect', {})}>
             {t('settings.disconnect')}
           </Button>
         )}
@@ -714,6 +834,7 @@ export function Manage({ s, bus }: Props) {
       )}
       <Auth a={a} s={s} bus={bus} />
       <History
+        key={s.cwd}
         s={s}
         bus={bus}
         a={a}

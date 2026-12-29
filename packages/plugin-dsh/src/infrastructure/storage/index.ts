@@ -199,7 +199,7 @@ export class Storage extends AgentStore {
   }
   // Preserve native event IDs across remote loads. Bulk imports commit once.
   restore(id: string, events: Event[], capture: boolean) {
-    if (!events.length) return
+    if (!capture && !events.length) return
     let restoredTitle: string | null | undefined
     this.transaction(() => {
       const existing = this.hasEvents(id)
@@ -229,6 +229,8 @@ export class Storage extends AgentStore {
     )
     const store = this.prepare('INSERT INTO replay VALUES(?,?,?,?)')
     this.prepare('DELETE FROM replay WHERE chat=?').run(id)
+    // Ordinals start at 1. An empty snapshot still needs a durable cutoff.
+    if (!events.length) store.run(id, 0, cutoff, null)
     events.forEach((event, i) => store.run(id, i + 1, cutoff, pack(event)))
   }
   private replayTail(id: string) {
@@ -242,7 +244,7 @@ export class Storage extends AgentStore {
     const page = this.prepare(
       'SELECT ordinal,data FROM replay WHERE chat=? AND ordinal>? ORDER BY ordinal LIMIT 500',
     )
-      .all(id, after)
+      .all(id, Math.max(0, after))
       .map((row) => {
         const { ordinal, data } = row as { ordinal: number; data: Uint8Array }
         return { ...unpack(data), seq: ordinal }
@@ -359,12 +361,13 @@ export class Storage extends AgentStore {
   }
   *handoffActivity(session: string, input: string, cwd: string) {
     const rows = this.prepare(
-      `SELECT a.speaker,e.data FROM handoff_activity a
+      `SELECT a.speaker,e.chat,e.data FROM handoff_activity a
        JOIN events e ON e.seq=a.seq JOIN chats c ON c.id=e.chat
        WHERE a.session=? AND a.input=? AND c.cwd=? ORDER BY a.seq`,
     ).iterate(session, input, cwd)
     for (const row of rows) {
       yield {
+        chat: String(row.chat),
         speaker: String(row.speaker),
         event: unpack(row.data as Uint8Array),
       }

@@ -51,6 +51,10 @@ export const zh = {
   'settings.localHistory': '返回本地',
   'settings.remoteHistory': '远端历史',
   'settings.newSession': '新建会话',
+  'settings.previewOptions': '新建、加载或恢复会话前先选择配置',
+  'settings.initialHint': '只提交本次修改。切换模型后，可用选项可能变化。',
+  'settings.noOptions': '此会话没有可预设的选项，将使用 Agent 的配置。',
+  'settings.initialChanged': '会话已打开，部分选项未生效。请核对当前配置。',
   'settings.current': '当前会话',
   'settings.working': '处理中…',
   'settings.disconnect': '断开连接',
@@ -183,6 +187,14 @@ export const en = {
   'settings.localHistory': 'Back to local',
   'settings.remoteHistory': 'Remote history',
   'settings.newSession': 'New session',
+  'settings.previewOptions':
+    'Choose options before creating, loading or resuming a session',
+  'settings.initialHint':
+    'Only changes will be sent. Switching models may change the available options.',
+  'settings.noOptions':
+    'No initial options available. The agent will use its own settings.',
+  'settings.initialChanged':
+    'Session opened. Some options were not applied. Check the current settings.',
   'settings.current': 'Current session',
   'settings.working': 'Working…',
   'settings.disconnect': 'Disconnect',

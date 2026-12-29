@@ -6,6 +6,7 @@ import type {
   SessionConfigSelectGroup,
 } from '@agentclientprotocol/sdk'
 import type { Config } from './events.js'
+import type { Payload } from './contracts.js'
 
 // Shared helpers also run on the Host, where there is no client locale service.
 export const modelZh = {
@@ -70,6 +71,27 @@ export function choices(
   return option.options.flatMap((item) =>
     'options' in item ? item.options : [item],
   )
+}
+
+// Apply only explicit changes, in the agent's order: a model can change the
+// legal values of a later option. Never send the full preview as defaults.
+export function initialValues(
+  options: SessionConfigOption[],
+  edits: ReadonlyMap<string, string | boolean>,
+) {
+  const entries: NonNullable<Payload<'new'>['configOptions']> = []
+  for (const option of options) {
+    const configId = option.id
+    const value = edits.get(configId)
+    if (value === undefined || value === option.currentValue) continue
+    if (!choices(option).some((item) => item.value === value)) continue
+    entries.push(
+      typeof value === 'boolean'
+        ? { configId, type: 'boolean', value }
+        : { configId, value },
+    )
+  }
+  return entries
 }
 
 export function modelControls(options: SessionConfigOption[] | null = []) {

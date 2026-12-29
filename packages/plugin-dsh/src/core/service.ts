@@ -130,6 +130,7 @@ export class Service {
       case 'terminalLogin':
       case 'loginIO':
       case 'logout':
+      case 'options':
       case 'new':
       case 'list':
       case 'open':
