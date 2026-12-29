@@ -244,7 +244,7 @@ test('live updates remain on their original native card across turns and between
 })
 
 test('client terminals inherit their child workspace and reject a different session ID', async (t) => {
-  const { s, id, call, cwd, question } = await fixture(t, { localTools: true })
+  const { s, id, call, cwd, question } = await fixture(t)
   const work = join(realpathSync(cwd), 'worker')
   mkdirSync(work)
   const task = s.prompt(id, { text: 'child-terminal' })

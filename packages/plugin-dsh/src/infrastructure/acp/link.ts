@@ -15,8 +15,13 @@ import type {
 import type { Payload } from '../../shared/contracts.js'
 import pkg from '../../../../../package.json' with { type: 'json' }
 
+export interface TurnAccess {
+  interact: InteractionHandler
+  local(): LocalBackend
+}
 type LiveSession = ActiveConfig & {
   history?: SessionHistory
+  access?: TurnAccess
   publish?: Publish
   onActivity?: () => void
   promptId?: acp.JsonRpcId
@@ -48,8 +53,11 @@ import {
   type MessageKey,
 } from '../../shared/check.js'
 import { choices } from '../../shared/model-options.js'
-import { Interactions } from '../../core/interaction.js'
-import { LocalTools } from './local-tools.js'
+import {
+  Interactions,
+  type InteractionHandler,
+} from '../../core/interaction.js'
+import { LocalTools, type LocalBackend } from './local-tools.js'
 import { Children } from './children.js'
 import { IdleRelease } from './idle-release.js'
 import {
@@ -87,10 +95,19 @@ export class Link {
   children = new Children()
   // A timed-out prompt can still produce notifications without a turn ID.
   private detached = new Set<string>()
-  questions = new Interactions(() => {
-    this.idle.touch()
-    this.db.changed()
-  })
+  questions: Interactions = new Interactions(
+    () => {
+      this.idle.touch()
+      this.db.changed()
+    },
+    (item, signal) => {
+      const sid = item.params.sessionId
+      if (!sid) return
+      return this.sessions
+        .get(this.children.root(sid))
+        ?.access?.interact(this.question(item), signal)
+    },
+  )
   tools = new LocalTools(this)
   sessions = new Map<string, LiveSession>()
   replay = new Map<string, Replay>()
@@ -315,16 +332,13 @@ exec /bin/sh "$@"
           )
           .finally(() => this.touch(sid))
       })
+    const local = this.tools.register(app)
     const caps: acp.ClientCapabilities = {
+      ...local,
       elicitation: { form: {}, url: {} },
       session: { configOptions: { boolean: {} }, notices: {}, compaction: {} },
       plan: {},
       subagents: {},
-    }
-    if (this.agent.localTools) {
-      caps.fs = { readTextFile: true, writeTextFile: true }
-      caps.terminal = true
-      this.tools.register(app)
     }
     if (this.terminals?.spawnTerminal && canLogin(this.agent.command)) {
       caps.auth = { terminal: true }
@@ -454,7 +468,7 @@ exec /bin/sh "$@"
     this.sessions.get(root)?.onActivity?.()
   }
   hasPendingQuestion(root: string) {
-    return this.questions.items().some((q) => {
+    return [...this.questions.pending.values()].some(({ item: q }) => {
       const sid = q.params.sessionId
       return !!sid && (this.children.root(sid) ?? sid) === root
     })

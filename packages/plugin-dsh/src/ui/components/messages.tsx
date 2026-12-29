@@ -19,6 +19,7 @@ import {
 } from '../adapters/project-events.js'
 import { CommandOutput, Difference, FileRead, Terminal } from './tool-blocks.js'
 import { cardActions, type RenderApproval } from '../adapters/approval.js'
+import { questionSummary } from '../../shared/permission.js'
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Button,
@@ -717,55 +718,6 @@ function permissionLabel(kind: string) {
     default:
       return kind
   }
-}
-
-function stripTicks(text?: string | null) {
-  if (!text) return ''
-  const trimmed = text.trim()
-  return trimmed.length >= 2 &&
-    trimmed.startsWith('`') &&
-    trimmed.endsWith('`') &&
-    !trimmed.slice(1, -1).includes('`')
-    ? trimmed.slice(1, -1)
-    : trimmed
-}
-
-function questionSummary(q: VisibleQuestion) {
-  if (q.kind === 'permission') {
-    const tc = q.params.toolCall
-    const command = stripTicks(tc.title) || tc.name || tc.kind || ''
-    const locations = (tc.locations ?? [])
-      .map((l) => l.path + (l.line ? ':' + l.line : ''))
-      .join(', ')
-    const text = (tc.content ?? [])
-      .map((c) =>
-        c.type === 'content' && c.content.type === 'text' ? c.content.text : '',
-      )
-      .filter(Boolean)
-      .join(' · ')
-    const detail = [tc.kind, locations, text].filter(Boolean).join(' · ')
-    return { command, detail }
-  }
-  if (q.kind === 'local') {
-    const p = q.params
-    const command =
-      'path' in p
-        ? `${p.method} ${p.path}`
-        : `${p.command}${p.args?.length ? ' ' + p.args.join(' ') : ''}`
-    const detail =
-      'path' in p
-        ? ''
-        : [
-            p.cwd,
-            p.env?.length
-              ? p.env.map((e) => `${e.name}=${e.value}`).join(' ')
-              : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')
-    return { command, detail }
-  }
-  return { command: '', detail: 'message' in q.params ? q.params.message : '' }
 }
 
 export function Question({

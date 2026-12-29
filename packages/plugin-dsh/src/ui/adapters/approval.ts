@@ -1,6 +1,7 @@
 import type { VisibleQuestion } from '../../shared/events.js'
 import type { Params } from '../../shared/contracts.js'
 import type { ReactNode } from 'react'
+import { permissionChoices } from '../../shared/permission.js'
 
 type Answer = Omit<Params<'answer'>, 'request'>
 type Actions = { onAllow: () => Promise<void>; onReject: () => Promise<void> }
@@ -28,25 +29,20 @@ export function cardActions(
       onReject: () => send({ action: 'decline' }),
     }
   if (q.kind !== 'permission') return
-  const options = q.params.options
-  const byKind = new Map(options.map((o) => [o.kind, o.optionId]))
-  if (byKind.size !== options.length || ![2, 4].includes(options.length)) return
-  const allow = byKind.get('allow_once'),
-    reject = byKind.get('reject_once')
-  if (!allow || !reject) return
-  const once = {
-    onAllow: () => send({ optionId: allow }),
+  const choices = permissionChoices(q.params)
+  if (!choices) return
+  const actions = ({
+    approve,
+    reject,
+  }: {
+    approve: string
+    reject: string
+  }) => ({
+    onAllow: () => send({ optionId: approve }),
     onReject: () => send({ optionId: reject }),
+  })
+  return {
+    ...actions(choices),
+    ...(choices.remember && { remember: actions(choices.remember) }),
   }
-  if (options.length === 2) return once
-  const always = byKind.get('allow_always'),
-    never = byKind.get('reject_always')
-  if (always && never)
-    return {
-      ...once,
-      remember: {
-        onAllow: () => send({ optionId: always }),
-        onReject: () => send({ optionId: never }),
-      },
-    }
 }

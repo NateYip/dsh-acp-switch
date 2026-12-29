@@ -3,7 +3,6 @@ import { t } from '../locales/index.js'
 import {
   Button,
   Input,
-  Switch,
   StateDot,
   Tag,
   IconRefreshOutlineRegular as Refresh,
@@ -294,7 +293,6 @@ export function Browse({ s, bus, configureOnly }: BrowseProps) {
 export function Manual({ s, bus, configureOnly }: BrowseProps) {
   const editing = s.page === 'edit',
     a = editing ? s.agents.find((a) => a.id === s.managed) : s.params
-  const [localTools, allow] = useState(!!a?.localTools)
   if (!a) return null
   const { env, mcpServers, additionalDirectories, systemPrompt } = a
   const advanced =
@@ -330,7 +328,6 @@ export function Manual({ s, bus, configureOnly }: BrowseProps) {
       ...opts,
       command,
       args,
-      localTools,
       name: String(f.get('name') ?? '').trim() || command.split(/[\\/]/).pop()!,
     }
   }
@@ -400,17 +397,6 @@ export function Manual({ s, bus, configureOnly }: BrowseProps) {
             placeholder='{"env":{},"mcpServers":[],"additionalDirectories":[],"systemPrompt":{"mode":"append","text":""}}'
           />
         </label>
-        <div className="acp-line">
-          <span className="acp-grow">
-            {t('settings.allowTools')}
-            <small>{t('settings.approval')}</small>
-          </span>
-          <Switch
-            label={t('settings.tools')}
-            checked={localTools}
-            onChange={allow}
-          />
-        </div>
       </details>
       <small>{t('settings.secretWarning')}</small>
       <div className="acp-actions">

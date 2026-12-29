@@ -29,6 +29,7 @@ const titles = new Map<string, string>()
 const children = new Map<string, string>()
 const sessionPrompts = new Map<string, unknown>()
 let seenClientInfo: unknown
+let seenClientCapabilities: unknown
 let advertisedV1 = false
 const authStatus = process.env.ACP_TEST_AUTH_STATUS
 const caps = {
@@ -106,6 +107,7 @@ const fixture = agent({ name: 'test' })
   .onRequest('initialize', ({ params }) => {
     const c = params.clientCapabilities
     seenClientInfo = params.clientInfo
+    seenClientCapabilities = c
     advertisedV1 = !!(
       c?.plan &&
       c.session?.notices &&
@@ -457,6 +459,7 @@ const fixture = agent({ name: 'test' })
       if (text === 'inspect-session')
         answer = JSON.stringify({
           clientInfo: seenClientInfo,
+          clientCapabilities: seenClientCapabilities,
           systemPrompt: sessionPrompts.get(sessionId) ?? null,
         })
       if (text === 'missing-file-and-terminal') {
@@ -493,6 +496,16 @@ const fixture = agent({ name: 'test' })
           )
         answer = ok
       }
+      if (text === 'native-files') {
+        const path = join(process.cwd(), 'native.txt')
+        const { content } = await client.request('fs/read_text_file', {
+          sessionId, path, line: 2, limit: 1,
+        })
+        const status = await client.request('fs/write_text_file', {
+          sessionId, path, content,
+        }).then(() => 'written', () => 'denied')
+        answer = JSON.stringify({ content, status })
+      }
       if (text === 'child-error-mode') {
         const child = sessionId + '-err'
         children.set(child, sessionId)
@@ -525,6 +538,29 @@ const fixture = agent({ name: 'test' })
           sessionUpdate: 'agent_message_chunk',
           content: { type: 'text', text: 'Streaming before approval.' },
         })
+      if (text === 'native-approval')
+        answer = JSON.stringify(await client.request('session/request_permission', {
+          sessionId,
+          toolCall: { toolCallId: 'native', title: '检查构建结果' },
+          options: [
+            { optionId: 'no', kind: 'reject_once', name: '拒绝' },
+            { optionId: 'yes', kind: 'allow_once', name: '允许' },
+          ],
+        }))
+      if (text === 'native-form')
+        answer = JSON.stringify(await client.request('elicitation/create', {
+          sessionId, mode: 'form', message: '请选择',
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              target: { type: 'string', oneOf: [
+                { const: 'dev', title: '开发' }, { const: 'prod', title: '生产' },
+              ] },
+              name: { type: 'string' },
+            },
+            required: ['target', 'name'],
+          },
+        }))
       if (text === 'ask' || text === 'stream-gate')
         answer = JSON.stringify(
           await client.request('session/request_permission', {

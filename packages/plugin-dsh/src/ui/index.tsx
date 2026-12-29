@@ -27,6 +27,7 @@ import React, {
 import {
   Button,
   Menu,
+  type MenuEntry,
   Modal,
   StateDot,
   IconAgentsOutlineRegular as Agents,
@@ -334,7 +335,7 @@ function Selector({ bus, updates }: { bus: Channel; updates: Updates }) {
     : busyLabel(s)
       ? t('menu.pickerTitle', { name: label, status: busyLabel(s) })
       : label
-  const items = [
+  const items: MenuEntry[] = [
     {
       id: 'native',
       label: t('menu.native'),
