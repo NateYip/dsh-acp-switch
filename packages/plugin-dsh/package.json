@@ -18,7 +18,7 @@
     "@hono/node-server": "^1.19.20",
     "ajv": "^8.21.0",
     "ajv-formats": "^3.0.1",
-    "file-type": "^21.3.4",
+    "file-type": "^22.4.0",
     "hono": "^4.13.28",
     "mime-types": "^3.0.2",
     "re2js": "^2.13.1",
