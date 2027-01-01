@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { Conversation, MemoryJournal } from '@acp-switch/core'
-import { prompt } from '@acp-switch/core/acp'
-import { History, historyErrorText } from '@acp-switch/core/history'
-import { SqliteJournal } from '@acp-switch/core/sqlite'
+import { Conversation, MemoryJournal } from 'acp-handoff'
+import { prompt } from 'acp-handoff/acp'
+import { History, historyErrorText } from 'acp-handoff/history'
+import { SqliteJournal } from 'acp-handoff/sqlite'
 
 test('disabled details are hidden even when retained, and unknown errors stay private', () => {
   const source = {

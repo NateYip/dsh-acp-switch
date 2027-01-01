@@ -7,8 +7,8 @@
     "test:interop": "node --test interop.test.mjs"
   },
   "dependencies": {
-    "@acp-switch/core": "workspace:*",
-    "@agentclientprotocol/sdk": "^2.16.1",
-    "@modelcontextprotocol/client": "2.6.0"
+    "acp-handoff": "workspace:*",
+    "@agentclientprotocol/sdk": "catalog:",
+    "@modelcontextprotocol/client": "catalog:"
   }
 }

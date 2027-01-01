@@ -1,6 +1,6 @@
-import { History } from '@acp-switch/core/history'
-import { serveHistory } from '@acp-switch/core/mcp'
-import { SqliteHistory } from '@acp-switch/core/sqlite'
+import { History } from 'acp-handoff/history'
+import { serveHistory } from 'acp-handoff/mcp'
+import { SqliteHistory } from 'acp-handoff/sqlite'
 import { DatabaseSync } from 'node:sqlite'
 
 // Fixture only: a dedicated temporary database with just this room's shared records.

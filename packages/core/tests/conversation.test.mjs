@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { Conversation, MemoryJournal } from '@acp-switch/core'
-import { prompt } from '@acp-switch/core/acp'
-import { SqliteJournal } from '@acp-switch/core/sqlite'
+import { Conversation, MemoryJournal } from 'acp-handoff'
+import { prompt } from 'acp-handoff/acp'
+import { SqliteJournal } from 'acp-handoff/sqlite'
 
 function turn(conversation, instance, text, stopReason = 'end_turn') {
   return prompt(conversation, {
@@ -154,8 +154,8 @@ test('SQLite reserves before I/O and keeps uncertain delivery across restart', a
           `
       import assert from 'node:assert/strict'
       import { DatabaseSync } from 'node:sqlite'
-      import { Conversation } from '@acp-switch/core'
-      import { SqliteJournal } from '@acp-switch/core/sqlite'
+      import { Conversation } from 'acp-handoff'
+      import { SqliteJournal } from 'acp-handoff/sqlite'
       const db = new DatabaseSync(process.argv[1])
       const open = scope => new Conversation(new SqliteJournal(db, scope))
       await assert.rejects(open('room').run('B', async () => assert.fail()), /Unresolved/)

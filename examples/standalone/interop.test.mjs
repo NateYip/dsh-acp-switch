@@ -13,9 +13,9 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
 } from '@agentclientprotocol/sdk'
-import { Conversation, MemoryJournal } from '@acp-switch/core'
-import { prompt } from '@acp-switch/core/acp'
-import { openHistoryBridge } from '@acp-switch/core/bridge'
+import { Conversation, MemoryJournal } from 'acp-handoff'
+import { prompt } from 'acp-handoff/acp'
+import { openHistoryBridge } from 'acp-handoff/bridge'
 
 async function localModel(t) {
   const requests = []

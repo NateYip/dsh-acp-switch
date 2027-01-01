@@ -132,6 +132,7 @@ jobs:
         run: |
           pnpm pack
           pnpm run test:package
+          pnpm run test:core-package
       - name: Check latest compatible stable DSH
         if: matrix.node == '24'
         run: pnpm run test:dsh
