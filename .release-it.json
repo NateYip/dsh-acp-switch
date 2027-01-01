@@ -10,7 +10,7 @@
   "npm": false,
   "plugins": {
     "@release-it/conventional-changelog": {
-      "preset": { "name": "conventionalcommits", "bumpStrict": true },
+      "preset": { "name": "conventionalcommits" },
       "tagOpts": { "prefix": "v", "skipUnstable": true },
       "infile": "CHANGELOG.md"
     }
