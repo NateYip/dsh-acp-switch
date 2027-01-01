@@ -2,8 +2,8 @@ import {
   History,
   HistoryError,
   historyErrorText,
-} from '@acp-switch/core/history'
-import { historyInputs } from '@acp-switch/core/mcp'
+} from 'acp-handoff/history'
+import { historyInputs } from 'acp-handoff/mcp'
 import { z } from 'zod'
 import { planHandoff } from './context-handoff.js'
 import type { NativeBridge } from './bridge.js'

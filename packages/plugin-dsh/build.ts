@@ -11,7 +11,7 @@ await build({
   external: Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies }),
 })
 await copyFile(
-  new URL(import.meta.resolve('@acp-switch/core/relay')),
+  new URL(import.meta.resolve('acp-handoff/relay')),
   'dist/relay.js',
 )
 await build({

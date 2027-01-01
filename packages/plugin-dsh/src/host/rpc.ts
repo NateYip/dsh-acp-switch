@@ -1,3 +1,6 @@
+import { buildIssueUrl, formatEntries } from '@acp-switch/log'
+import { homedir } from 'node:os'
+import pkg from '../../../../package.json' with { type: 'json' }
 import type { Host } from './dsh.js'
 import type { NativeBridge } from './bridge.js'
 import { AcpError, check, codeOf, problem } from '../shared/check.js'
@@ -5,6 +8,16 @@ import type { PreferenceStore } from './preferences.js'
 import { parseCall, type Payload } from '../shared/contracts.js'
 import { ZodError } from 'zod'
 import { Updates } from './updates.js'
+
+const issueRepository = 'https://github.com/NateYip/dsh-acp-switch'
+
+function displayPath(file: string | undefined) {
+  if (!file) return null
+  const home = homedir()
+  return home && home !== '/' && file.startsWith(home)
+    ? '~' + file.slice(home.length)
+    : file
+}
 
 function failure(e: Error) {
   return {
@@ -44,6 +57,36 @@ export function registerRpc(
             () => bridge.busy,
           )
           value = await updates.run(call[1])
+        } else if (call[0] === 'diagnostics') {
+          const { logger } = bridge.service
+          if (call[1].action === 'clear') logger.clear()
+          const entries = [...logger.entries(call[1].limit)]
+          const environment = {
+            plugin: `dsh-acp-switch v${pkg.version}`,
+            node: process.version,
+            os: `${process.platform} (${process.arch})`,
+            agents:
+              bridge.service.db.agents.map((a) => a.name).join(', ') ||
+              '(none)',
+          }
+          const header = Object.entries(environment)
+            .map(([key, val]) => `${key}: ${val}`)
+            .join('\n')
+          const formatted = formatEntries(entries)
+          value = {
+            file: displayPath(logger.file),
+            maxEntries: logger.maxEntries,
+            count: entries.length,
+            entries,
+            text: formatted ? `${header}\n\n${formatted}` : header,
+            issueUrl: buildIssueUrl({
+              repository: issueRepository,
+              title: '[Bug]: ',
+              environment,
+              entries,
+              locale: call[1].locale ?? 'zh',
+            }),
+          }
         } else if (call[0] === 'settings') {
           const { service } = bridge
           const status = service.gatewayStatus
@@ -108,6 +151,12 @@ export function registerRpc(
         return { ok: true, value: JSON.parse(JSON.stringify(value ?? null)) }
       } catch (e) {
         const code = codeOf(e)
+        bridge.service.logger.error(
+          'rpc',
+          'error',
+          e instanceof Error ? e.message : String(e),
+          { method, code },
+        )
         if (code === 'acp/keychainUnavailable')
           return failure(problem('error.keychainUnavailable'))
         if (method === 'secret') return failure(problem('error.keychain'))

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { problem, check } from '../shared/check.js'
+import type { Logger, ScopedLogger } from '@acp-switch/log'
+import { problem, check, codeOf, messageOf } from '../shared/check.js'
 import { prepare } from './content.js'
 import type { Chat, Input, Publish, Answer, Event } from '../shared/events.js'
 import type { Storage } from '../infrastructure/storage/index.js'
@@ -19,10 +20,14 @@ interface Turn {
 export class TurnManager {
   readonly busy = new Map<string, Turn>()
   closed = false
+  private readonly log?: ScopedLogger
   constructor(
     private db: Storage,
     private getLink: (agent: string, cwd: string) => Link,
-  ) {}
+    logger?: Logger,
+  ) {
+    this.log = logger?.child('turn')
+  }
   async prompt(
     id: string,
     input: Input,
@@ -78,6 +83,10 @@ export class TurnManager {
           return
         }
         turn.timeout = true
+        this.log?.warn('timeout', 'Turn timed out waiting for agent activity', {
+          agent: row.agent,
+          timeout,
+        })
         this.cancel(row)
         idleTimeout.reject(problem('error.timeout'))
       }, timeout)
@@ -91,9 +100,21 @@ export class TurnManager {
         releaseLink = turn.link.idle?.hold()
         const l = await abortable(turn.link.ready)
         arm()
-        const { prompt, event } = await abortable(
-          prepare(row.cwd, input, l.caps.promptCapabilities),
-        )
+        let prepared: Awaited<ReturnType<typeof prepare>>
+        try {
+          prepared = await abortable(
+            prepare(row.cwd, input, l.caps.promptCapabilities),
+          )
+        } catch (error) {
+          this.log?.warn('prepare_failed', messageOf(error), {
+            agent: l.agent.name,
+            code: codeOf(error),
+            promptCapabilities: l.caps.promptCapabilities ?? null,
+            refKinds: (input.refs ?? []).map((ref) => ref.kind),
+          })
+          throw error
+        }
+        const { prompt, event } = prepared
         check(!turn.cancelled, 'error.cancelled')
         await abortable(l.open(row))
         arm()
@@ -172,6 +193,14 @@ export class TurnManager {
       task = work()
       return await Promise.race([task, idleTimeout.promise])
     } catch (e) {
+      if (!turn.cancelled) {
+        this.log?.error('failed', messageOf(e), {
+          agent: turn.link?.agent.name ?? row.agent,
+          code: codeOf(e),
+          started: !!turn.started,
+          timeout: !!turn.timeout,
+        })
+      }
       if (turn.started && !this.closed && !turn.timeout) {
         const event: Event = {
           sessionUpdate: 'stop',

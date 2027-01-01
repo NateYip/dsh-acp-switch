@@ -3,10 +3,10 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
 } from '@agentclientprotocol/sdk'
-import { Conversation } from '@acp-switch/core'
-import { prompt, reconcileReplay } from '@acp-switch/core/acp'
-import { openHistoryBridge } from '@acp-switch/core/bridge'
-import { SqliteJournal } from '@acp-switch/core/sqlite'
+import { Conversation } from 'acp-handoff'
+import { prompt, reconcileReplay } from 'acp-handoff/acp'
+import { openHistoryBridge } from 'acp-handoff/bridge'
+import { SqliteJournal } from 'acp-handoff/sqlite'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import assert from 'node:assert/strict'

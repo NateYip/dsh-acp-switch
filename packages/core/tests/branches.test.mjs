@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { Conversation, MemoryJournal } from '@acp-switch/core'
-import { prompt, appendLateActivity, HandoffError } from '@acp-switch/core/acp'
-import { History } from '@acp-switch/core/history'
-import { SqliteJournal } from '@acp-switch/core/sqlite'
+import { Conversation, MemoryJournal } from 'acp-handoff'
+import { prompt, appendLateActivity, HandoffError } from 'acp-handoff/acp'
+import { History } from 'acp-handoff/history'
+import { SqliteJournal } from 'acp-handoff/sqlite'
 
 const a = { instance: 'one', sessionId: 'local', label: 'same' }
 const b = { ...a, instance: 'two' }

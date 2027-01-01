@@ -60,6 +60,24 @@ export const zh = {
   'plugin.invalid': '请填写 1024 至 65535 之间的整数端口。',
   'plugin.missing': '默认 Agent 不可用，请重新选择。',
   'plugin.saveFirst': '请先保存端口更改，再启动网关。',
+  'diagnostics.title': '问题反馈与诊断日志',
+  'diagnostics.hint':
+    '本地默认只保留最近 1000 条诊断日志，自动脱敏密钥、路径与正文内容。遇到问题时可一键预填 GitHub Issue 反馈。',
+  'diagnostics.count': '已记录 {count} / {max} 条',
+  'diagnostics.file': '日志文件：{path}',
+  'diagnostics.report': '提交问题反馈 ↗',
+  'diagnostics.copy': '复制诊断日志',
+  'diagnostics.copied': '已复制 {count} 条诊断日志',
+  'diagnostics.view': '查看日志',
+  'diagnostics.hide': '收起日志',
+  'diagnostics.clear': '清空日志',
+  'diagnostics.cleared': '诊断日志已清空',
+  'diagnostics.empty': '暂无诊断日志',
+  'diagnostics.failed': '读取诊断日志失败，请重试。',
+  'diagnostics.openDirect': '在 GitHub 中打开预填好的 Issue ↗',
+  'diagnostics.popupBlocked': '浏览器阻止了新窗口，请点击下方链接提交 Issue。',
+  'diagnostics.popupBlockedCopied':
+    '浏览器阻止了新窗口，完整日志已复制到剪贴板，请点击下方链接提交 Issue。',
 }
 export const en = {
   'updates.title': 'About and updates',
@@ -126,4 +144,23 @@ export const en = {
   'plugin.invalid': 'Enter a whole number between 1024 and 65535.',
   'plugin.missing': 'The default agent is unavailable. Choose another one.',
   'plugin.saveFirst': 'Save the port change before starting the gateway.',
+  'diagnostics.title': 'Diagnostics and feedback',
+  'diagnostics.hint':
+    'Keeps up to the latest 1000 redacted diagnostic logs locally without prompts or secrets. Report issues directly to GitHub with recent logs attached.',
+  'diagnostics.count': '{count} / {max} entries',
+  'diagnostics.file': 'Log file: {path}',
+  'diagnostics.report': 'Report issue ↗',
+  'diagnostics.copy': 'Copy diagnostic logs',
+  'diagnostics.copied': 'Copied {count} diagnostic log entries',
+  'diagnostics.view': 'View logs',
+  'diagnostics.hide': 'Hide logs',
+  'diagnostics.clear': 'Clear logs',
+  'diagnostics.cleared': 'Diagnostic logs cleared',
+  'diagnostics.empty': 'No diagnostic logs yet.',
+  'diagnostics.failed': 'Failed to load diagnostic logs. Please try again.',
+  'diagnostics.openDirect': 'Open prefilled GitHub issue directly ↗',
+  'diagnostics.popupBlocked':
+    'Pop-up blocked. Use the link below to open the GitHub issue.',
+  'diagnostics.popupBlockedCopied':
+    'Pop-up blocked. Full logs were copied to the clipboard; use the link below to open the GitHub issue.',
 } satisfies Record<keyof typeof zh, string>

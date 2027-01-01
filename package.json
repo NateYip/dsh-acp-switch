@@ -1,6 +1,6 @@
 {
   "name": "dsh-acp-switch",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "license": "MIT",
   "packageManager": "pnpm@10.34.10",
   "publishConfig": {
@@ -87,7 +87,7 @@
     "test": "turbo run test",
     "test:browser": "cd packages/plugin-dsh && node --import tsx tests/browser.ts",
     "test:package": "node scripts/test-package.mjs",
-    "test:core-package": "pnpm --filter @acp-switch/core run build && node scripts/test-core-package.mjs",
+    "test:core-package": "pnpm --filter acp-handoff run build && node scripts/test-core-package.mjs",
     "test:dsh": "node scripts/test-dsh.mjs",
     "release:preview": "node scripts/release.mjs preview",
     "release:pr": "node scripts/release.mjs prepare",
@@ -98,38 +98,38 @@
     "icons:update": "node --import tsx scripts/update-icons.ts"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^2.16.1",
-    "@deepseek-ai/schemastery": "3.21.0",
-    "@hono/node-server": "^1.19.20",
-    "ajv": "^8.21.0",
-    "ajv-formats": "^3.0.1",
-    "file-type": "^21.3.4",
-    "hono": "^4.13.28",
-    "mime-types": "^3.0.2",
-    "re2js": "^2.13.1",
-    "zod": "^4.6.7"
+    "@agentclientprotocol/sdk": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
+    "@hono/node-server": "catalog:",
+    "ajv": "catalog:",
+    "ajv-formats": "catalog:",
+    "file-type": "catalog:",
+    "hono": "catalog:",
+    "mime-types": "catalog:",
+    "re2js": "catalog:",
+    "zod": "catalog:"
   },
   "optionalDependencies": {
-    "@napi-rs/keyring": "^2.1.3"
+    "@napi-rs/keyring": "catalog:"
   },
   "devDependencies": {
-    "@commitlint/cli": "20.5.3",
-    "@commitlint/config-conventional": "20.5.3",
-    "@release-it/conventional-changelog": "10.0.6",
-    "@tanstack/query-core": "^5.109.0",
-    "@types/mime-types": "^3.0.1",
-    "@types/node": "^22.20.8",
-    "@types/react": "^19.3.4",
-    "@xterm/xterm": "^6.0.0",
-    "conventional-changelog-conventionalcommits": "9.3.1",
-    "esbuild": "^0.28.2",
-    "fuse.js": "^7.5.0",
-    "playwright": "^1.66.1",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@release-it/conventional-changelog": "12.0.2",
+    "@tanstack/query-core": "catalog:",
+    "@types/mime-types": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@xterm/xterm": "catalog:",
+    "conventional-changelog-conventionalcommits": "10.4.3",
+    "esbuild": "catalog:",
+    "fuse.js": "catalog:",
+    "playwright": "catalog:",
     "prettier": "^3.10.3",
     "release-it": "19.2.4",
     "semver": "^7.8.6",
-    "tsx": "^4.23.16",
+    "tsx": "catalog:",
     "turbo": "2.11.17",
-    "typescript": "^5.9.3"
+    "typescript": "catalog:"
   }
 }
