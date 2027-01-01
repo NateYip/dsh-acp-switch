@@ -201,6 +201,15 @@ importers:
         specifier: 'catalog:'
         version: 7.1.2
 
+  packages/log:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.8
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
+
   packages/plugin-dsh:
     dependencies:
       '@agentclientprotocol/sdk':
@@ -234,6 +243,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@acp-switch/log':
+        specifier: workspace:*
+        version: link:../log
       '@deepseek-ai/dsh-agent':
         specifier: 0.4.0-rc.1
         version: 0.4.0-rc.1(c4e07e30eb1d8f897e16bf28b07035cb)

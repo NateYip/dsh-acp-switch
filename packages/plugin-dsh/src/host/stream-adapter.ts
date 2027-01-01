@@ -59,36 +59,43 @@ export class Adapter {
   async listModels() {
     return []
   }
-  private supportsImages(provider: string, id: string) {
-    if (provider !== acpProvider) return false
+  private inputModalities(
+    provider: string,
+    id: string,
+  ): readonly ('text' | 'image')[] | undefined {
+    if (provider !== acpProvider) return undefined
     // SessionBinding.route uses the display name, not the ACP agent ID.
     // DSH supplies no session ID here. For indistinguishable live routes,
-    // advertise only what every selected agent/workspace pair supports.
+    // advertise only what every connected agent/workspace pair supports, and
+    // leave modalities undisclosed when no live link has handshaken yet so
+    // DSH does not reject images before a standby/idle link reconnects.
     const agents = new Set(
       this.bridge.db.agents
         .filter((agent) => id === 'ACP · ' + agent.name)
         .map((agent) => agent.id),
     )
-    if (!agents.size) return false
+    if (!agents.size) return undefined
     const matches = this.bridge.active().filter((row) => agents.has(row.agent))
     const live = matches.filter((row) => this.bridge.ctx.agents.get(row.session))
     const routes = live.length ? live : matches
-    return (
-      routes.length > 0 &&
-      routes.every(({ agent, cwd }) => {
-        const link = this.bridge.service.link(agent, cwd, false)
-        return !link?.closed && link?.caps.promptCapabilities?.image === true
-      })
+    const connected = routes.flatMap(({ agent, cwd }) => {
+      const link = this.bridge.service.link(agent, cwd, false)
+      return link && !link.closed && link.info ? [link] : []
+    })
+    if (!connected.length) return undefined
+    return connected.every(
+      (link) => link.caps.promptCapabilities?.image === true,
     )
+      ? (['text', 'image'] as const)
+      : (['text'] as const)
   }
   private model(provider: string, id: string) {
+    const inputModalities = this.inputModalities(provider, id)
     return {
       provider,
       id,
       name: id,
-      inputModalities: this.supportsImages(provider, id)
-        ? (['text', 'image'] as const)
-        : (['text'] as const),
+      ...(inputModalities === undefined ? {} : { inputModalities }),
     }
   }
   async resolveModel(provider: string, id: string) {
@@ -111,6 +118,7 @@ export async function* streamStep(
   step: Step,
   history?: readonly HistoryMessage[],
 ): AsyncGenerator<StreamEvent> {
+  const startedAt = Date.now()
   const { row, signal, request, turn } = step
   const ownModel = 'ACP · ' + bridge.service.db.agent(row.agent).name
   const sync = bridge.syncSwitchContext()
@@ -377,6 +385,11 @@ export async function* streamStep(
     // Keep the timeline copy through the last block. Consumers may stop
     // iterating at finish rather than requesting another event.
     delivered = result
+    bridge.service.logger.info('stream', 'completed', undefined, {
+      agent: bridge.service.db.agent(row.agent).name,
+      stopReason: result.stopReason,
+      durationMs: Date.now() - startedAt,
+    })
     yield {
       type: 'finish',
       reason: {
@@ -386,6 +399,16 @@ export async function* streamStep(
   } catch (e) {
     delivered = undefined
     failure = e
+    bridge.service.logger.error(
+      'stream',
+      'failed',
+      e instanceof Error ? e.message : String(e),
+      {
+        agent: bridge.service.db.agent(row.agent).name,
+        code: codeOf(e),
+        durationMs: Date.now() - startedAt,
+      },
+    )
     if (codeOf(e) === -32000) throw problem('error.signInAgain')
     throw e
   } finally {
