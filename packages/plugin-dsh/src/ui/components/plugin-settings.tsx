@@ -19,6 +19,7 @@ import { useData } from '../hooks/use-session.js'
 import { display, language, t } from '../locales/index.js'
 import { GlobalAgents } from './global-agents.js'
 import { AboutUpdates } from './about-updates.js'
+import { DiagnosticsFeedback } from './diagnostics-feedback.js'
 import type { Updates } from '../api/updates.js'
 
 function same(a: Preferences, b: Preferences) {
@@ -313,6 +314,10 @@ export function PluginSettings({
           <PreferencesForm s={s} bus={bus} saved={s.preferences} />
           <AboutUpdates
             updates={updates}
+            disabled={!!s.pending || !!s.offline}
+          />
+          <DiagnosticsFeedback
+            rpc={rpc}
             disabled={!!s.pending || !!s.offline}
           />
         </>

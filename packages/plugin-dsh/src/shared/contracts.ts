@@ -54,6 +54,11 @@ const schemas = {
       approveBuilds: z.boolean().optional(),
     }),
   ]),
+  diagnostics: z.strictObject({
+    action: z.enum(['read', 'clear']),
+    limit: z.number().int().min(1).max(1000).optional(),
+    locale: z.enum(['zh', 'en']).optional(),
+  }),
   settings: z.strictObject({}),
   savePreferences: z.strictObject({
     next: preferenceSchema,
@@ -164,6 +169,14 @@ export type Params<K extends Method> = z.input<(typeof schemas)[K]>
 export type Payload<K extends Method> = z.output<(typeof schemas)[K]>
 export interface Results {
   updates: import('./updates.js').UpdateState
+  diagnostics: {
+    file: string | null
+    maxEntries: number
+    count: number
+    entries: import('@acp-switch/log').LogEntry[]
+    text: string
+    issueUrl: string
+  }
   settings: Pick<
     Menu,
     'gateway' | 'gatewayKey' | 'gatewayName' | 'gatewayMode'
