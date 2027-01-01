@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/NateYip/dsh-acp-switch/compare/v1.11.0...v1.11.1) (2027-01-01)
+
+### Maintenance
+
+* **publish:** include root `package.json` in `core-package` artifact so `publish-core` resolves the pinned pnpm version ([bf220bd](https://github.com/NateYip/dsh-acp-switch/commit/bf220bd))
+* **release:** automatically derive and bump `acp-handoff` version when `packages/core` has releasable changes ([451c20e](https://github.com/NateYip/dsh-acp-switch/commit/451c20e))
+
 ## [1.11.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.10.0...v1.11.0) (2027-01-01)
 
 ### Features
