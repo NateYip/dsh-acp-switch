@@ -140,7 +140,7 @@ try {
   for (const name of ['list', 'search', 'read'])
     assert.ok(tools.has(`acp_history_${name}`))
   // Exercise the installed host bundle and its adjacent relay, not the source
-  // package or a workspace resolution of @acp-switch/core.
+  // package or a workspace resolution of acp-handoff.
   const targetAgent = await call('add', {
     name: 'History',
     command: process.execPath,

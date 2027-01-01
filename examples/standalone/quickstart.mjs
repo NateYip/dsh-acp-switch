@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { Conversation } from '@acp-switch/core'
-import { prompt } from '@acp-switch/core/acp'
-import { History } from '@acp-switch/core/history'
+import { Conversation } from 'acp-handoff'
+import { prompt } from 'acp-handoff/acp'
+import { History } from 'acp-handoff/history'
 
 const chat = new Conversation()
 const a = { instance: 'A', sessionId: 'one' }

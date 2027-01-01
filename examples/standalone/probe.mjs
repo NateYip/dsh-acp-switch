@@ -4,8 +4,8 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
 } from '@agentclientprotocol/sdk'
-import { MemoryJournal } from '@acp-switch/core'
-import { openHistoryBridge } from '@acp-switch/core/bridge'
+import { MemoryJournal } from 'acp-handoff'
+import { openHistoryBridge } from 'acp-handoff/bridge'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'

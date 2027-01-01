@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
-import { Conversation, MemoryJournal } from '@acp-switch/core'
-import { prompt, reconcileReplay } from '@acp-switch/core/acp'
-import { SqliteJournal } from '@acp-switch/core/sqlite'
+import { Conversation, MemoryJournal } from 'acp-handoff'
+import { prompt, reconcileReplay } from 'acp-handoff/acp'
+import { SqliteJournal } from 'acp-handoff/sqlite'
 
 const target = { instance: 'A', sessionId: 'local', generation: 'first' }
 const chunk = (messageId, text, sessionUpdate = 'user_message_chunk') => ({

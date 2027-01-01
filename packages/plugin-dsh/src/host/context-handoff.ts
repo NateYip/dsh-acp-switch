@@ -5,8 +5,8 @@ import {
   pending,
   projectEntry,
   type Entry,
-} from '@acp-switch/core'
-import { activityRecorder, isHistoryTool } from '@acp-switch/core/acp'
+} from 'acp-handoff'
+import { activityRecorder, isHistoryTool } from 'acp-handoff/acp'
 import type { HistoryMessage } from './dsh.js'
 import type { Event, HandoffMark } from '../shared/events.js'
 import { provider as acpProvider } from './session-binding.js'
