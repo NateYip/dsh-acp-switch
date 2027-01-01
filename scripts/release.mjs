@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import releaseIt from 'release-it'
 import semver from 'semver'
 
@@ -12,12 +12,62 @@ const run = (cmd, ...args) =>
 const git = (...args) => run('git', ...args)
 const gh = (...args) => run('gh', ...args)
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
+const coreManifestPath = 'packages/core/package.json'
 const manifest = read('package.json')
 const index = read('docs/index.json')
 const plugin = index.plugins.find((entry) => entry.name === manifest.name)
 const { version } = manifest
 const tag = `v${version}`
 const head = git('rev-parse', 'HEAD')
+
+const bumpRank = { patch: 1, minor: 2, major: 3 }
+
+function bumpFromCommit(message) {
+  const trimmed = message.trim()
+  if (!trimmed) return null
+  const [subject, ...rest] = trimmed.split(/\r?\n/)
+  const match = /^([a-z]+)(?:\([^)]*\))?(!)?:\s/.exec(subject)
+  if (!match) return null
+  const [, type, bang] = match
+  const body = rest.join('\n')
+  if (bang || /^BREAKING[ -]CHANGE:/m.test(body)) return 'major'
+  if (type === 'feat') return 'minor'
+  if (type === 'fix' || type === 'perf' || type === 'revert') return 'patch'
+  return null
+}
+
+function planCoreBump() {
+  if (!existsSync(coreManifestPath)) return null
+  const coreManifest = read(coreManifestPath)
+  const current = coreManifest.version
+  assert.equal(semver.valid(current), current)
+  assert.equal(semver.prerelease(current), null)
+  let previous
+  try {
+    previous = JSON.parse(git('show', `${tag}:${coreManifestPath}`)).version
+  } catch {
+    return null
+  }
+  if (semver.valid(previous) && semver.gt(current, previous)) return null
+  const raw = git(
+    'log',
+    `${tag}..HEAD`,
+    '--no-merges',
+    '--format=%B%x1e',
+    '--',
+    'packages/core',
+    ':(exclude)packages/core/tests',
+  )
+  let level = null
+  for (const commit of raw.split('\x1e')) {
+    const candidate = bumpFromCommit(commit)
+    if (candidate && (!level || bumpRank[candidate] > bumpRank[level])) {
+      level = candidate
+    }
+  }
+  if (!level) return null
+  return { name: coreManifest.name, from: current, to: semver.inc(current, level), level }
+}
 
 // release-it 19's npm plugin runs `npm version` even during a dry run.
 const preview = () => releaseIt({ ci: true, 'dry-run': true })
@@ -28,6 +78,11 @@ function verify(branch) {
   )
   assert.equal(semver.valid(version), version)
   assert.equal(semver.prerelease(version), null)
+  if (existsSync(coreManifestPath)) {
+    const coreVersion = read(coreManifestPath).version
+    assert.equal(semver.valid(coreVersion), coreVersion)
+    assert.equal(semver.prerelease(coreVersion), null)
+  }
   const entry = plugin.versions[0]
   assert.equal(entry.version, version)
   assert.equal(entry.engines.dsh, manifest.engines.dsh)
@@ -81,6 +136,7 @@ async function prepare() {
 
   const { version: next, changelog } = await preview()
   if (!next) return
+  const coreBump = planCoreBump()
   const branch = `release/${next}`
   assert.ok(semver.gt(next, version))
   assert.ok(!plugin.versions.some((entry) => entry.version === next))
@@ -95,7 +151,17 @@ async function prepare() {
     npm: { publish: false, versionArgs: ['--ignore-scripts'] },
   })
   assert.equal(read('package.json').version, next)
-  git('add', 'package.json', 'CHANGELOG.md')
+  const filesToStage = ['package.json', 'CHANGELOG.md']
+  if (coreBump) {
+    const coreManifest = read(coreManifestPath)
+    coreManifest.version = coreBump.to
+    writeFileSync(
+      coreManifestPath,
+      JSON.stringify(coreManifest, null, 2) + '\n',
+    )
+    filesToStage.push(coreManifestPath)
+  }
+  git('add', ...filesToStage)
   git('commit', '-m', `chore(release): prepare v${next}`)
   plugin.versions.unshift({
     version: next,
@@ -112,6 +178,9 @@ async function prepare() {
   git('commit', '-m', `docs: list v${next} in plugin index`)
   git('push', '-u', 'origin', branch)
   git('switch', 'develop')
+  const body = coreBump
+    ? `${changelog}\n\n---\nAlso bumps \`${coreBump.name}\` from \`${coreBump.from}\` to \`${coreBump.to}\`.`
+    : changelog
   console.log(
     gh(
       'pr',
@@ -123,7 +192,7 @@ async function prepare() {
       '--title',
       `chore(release): v${next}`,
       '--body',
-      changelog,
+      body,
     ),
   )
 }
@@ -208,9 +277,16 @@ function finish() {
 }
 
 switch (process.argv[2]) {
-  case 'preview':
-    await preview()
+  case 'preview': {
+    const { version: next } = await preview()
+    if (next) {
+      const coreBump = planCoreBump()
+      if (coreBump) {
+        console.log(`${coreBump.name}: ${coreBump.from} -> ${coreBump.to}`)
+      }
+    }
     break
+  }
   case 'prepare':
     await prepare()
     break
