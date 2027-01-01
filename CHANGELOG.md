@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.11.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.10.0...v1.11.0) (2027-01-01)
+
+### Features
+
+* **core:** prepare acp-handoff as public npm SDK and unify workspace catalog ([52965ed](https://github.com/NateYip/dsh-acp-switch/commit/52965ed4ec2b06755690d238acd81d951fd53746))
+
 ## [1.10.0](https://github.com/NateYip/dsh-acp-switch/compare/v1.9.0...v1.10.0) (2026-12-29)
 
 ### Features
