@@ -18,6 +18,7 @@ import { gateway } from '../infrastructure/gateway.js'
 import { NativeBridge } from './bridge.js'
 import { historyTools } from './history-tools.js'
 import { openSessionHistory } from '../infrastructure/acp/session-history.js'
+import pkg from '../../../../package.json' with { type: 'json' }
 export { Config }
 export const inject = [
   'connection',
@@ -35,6 +36,12 @@ export function apply(ctx: Host & PreferenceContext, config = Config({})) {
     ctx.get?.('subprocess'),
     async () => (sync() ? openSessionHistory() : undefined),
   )
+  service.logger.info('plugin', 'start', `dsh-acp-switch v${pkg.version}`, {
+    version: pkg.version,
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
+  })
   service.setIdleReleaseMinutes(preferences.get().idleReleaseMinutes)
   const bridge = new NativeBridge(
     ctx,
@@ -101,6 +108,7 @@ export function apply(ctx: Host & PreferenceContext, config = Config({})) {
   const disposeRpc = registerRpc(ctx, bridge, control, preferences, live.watch)
   ctx.effect(
     () => async () => {
+      service.logger.info('plugin', 'stop', 'Shutting down plugin')
       live.dispose()
       disposeRpc()
       stop()

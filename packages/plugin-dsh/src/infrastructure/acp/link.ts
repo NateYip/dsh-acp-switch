@@ -1,4 +1,5 @@
 import type * as acp from '@agentclientprotocol/sdk'
+import type { Logger, ScopedLogger } from '@acp-switch/log'
 import type { ChildProcess } from 'node:child_process'
 import type { HistoryFactory, SessionHistory } from './session-history.js'
 import type { Storage } from '../storage/index.js'
@@ -150,6 +151,7 @@ export class Link {
   get notice() {
     return this.noticeKey && formatMessage(this.noticeKey)
   }
+  private readonly log?: ScopedLogger
   constructor(
     private db: Storage,
     readonly agent: Agent,
@@ -157,7 +159,9 @@ export class Link {
     private onClose: () => void,
     private terminals?: TerminalProvider,
     private openHistory?: HistoryFactory,
+    logger?: Logger,
   ) {
+    this.log = logger?.child('link')
     this.ready = this.idle
       .run(() => this.start())
       .catch((e) => {
@@ -387,12 +391,36 @@ exec /bin/sh "$@"
         },
         launcher ? 120000 : 20000,
       )
-    } catch {
+    } catch (e) {
+      this.log?.error(
+        'handshake_failed',
+        e instanceof Error ? e.message : String(e),
+        {
+          agent: this.agent.name,
+          cwd: this.cwd,
+          launcher: !!launcher,
+          code: codeOf(e),
+        },
+      )
       throw problem(launcher ? 'error.launch' : 'error.handshake')
     }
     check(this.info.protocolVersion === PROTOCOL_VERSION, 'error.protocol')
     this.caps = this.info.agentCapabilities ?? {}
     this.sc = this.caps.sessionCapabilities ?? {}
+    this.log?.info('initialized', `${this.agent.name} ready`, {
+      agent: this.agent.name,
+      cwd: this.cwd,
+      protocolVersion: this.info.protocolVersion,
+      agentInfo: this.info.agentInfo
+        ? {
+            name: this.info.agentInfo.name,
+            version: this.info.agentInfo.version,
+          }
+        : undefined,
+      promptCapabilities: this.caps.promptCapabilities ?? null,
+      loadSession: !!this.caps.loadSession,
+      sessionCapabilities: Object.keys(this.sc),
+    })
     void this.refreshAuth()
     return this
   }
@@ -424,6 +452,11 @@ exec /bin/sh "$@"
       await this.request('authenticate', { methodId })
     } catch (e) {
       const code = codeOf(e)
+      this.log?.warn(
+        'auth_failed',
+        e instanceof Error ? e.message : String(e),
+        { agent: this.agent.name, methodId, code },
+      )
       if (code === -32000) throw problem('error.loginRejected')
       if (code === -32800) throw problem('error.loginTimeout')
       if (typeof code === 'number' && code < 0)
@@ -941,6 +974,13 @@ exec /bin/sh "$@"
   close(notify = true) {
     if (this.closed) return
     this.closed = true
+    this.log?.info('closed', `${this.agent.name} disconnected`, {
+      agent: this.agent.name,
+      cwd: this.cwd,
+      exitCode: this.proc?.exitCode ?? null,
+      signalCode: this.proc?.signalCode ?? null,
+      hadInfo: !!this.info,
+    })
     for (const state of this.sessions.values())
       void state.history?.close().catch(() => {})
     this.idle.setMinutes(0)

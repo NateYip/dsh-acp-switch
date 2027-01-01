@@ -217,6 +217,9 @@ export class SessionBinding {
           agent.model.select(previous)
         this.db.unbind(session)
         this.clearTitleSync(session)
+        this.service.logger.info('binding', 'unbind', 'Switched back to native', {
+          session,
+        })
         return
       }
       const cwd = localRoot(this.ctx, agent)
@@ -261,8 +264,14 @@ export class SessionBinding {
         'error.sessionOrCwd',
       )
       check(!this.db.occupied(chosen.id, session), 'error.occupied')
-      this.route(agent, chosen)
       this.db.bind(session, chosen, previous)
+      try {
+        this.route(agent, chosen)
+      } catch (error) {
+        if (prior) this.db.bind(session, prior, previous)
+        else this.db.unbind(session)
+        throw error
+      }
       if (fresh || ((sid || chat) && !this.db.handoff(session, chosen.id))) {
         this.db.setHandoff(session, chosen.id, {
           tail: [],
@@ -275,6 +284,15 @@ export class SessionBinding {
       if (syncedTitle?.trim()) {
         this.syncTitle(session, chosen.id, syncedTitle)
       }
+      this.service.logger.info('binding', 'bound', 'Bound session to ACP agent', {
+        session,
+        agent: this.service.db.agent(chosen.agent).name,
+        cwd,
+        fresh: !!fresh,
+        hasSid: !!sid,
+        hasChat: !!chat,
+        mode: mode ?? 'auto',
+      })
       return chosen
     } finally {
       this.connecting.delete(session)

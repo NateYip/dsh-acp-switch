@@ -1,3 +1,4 @@
+import type { Logger } from '@acp-switch/log'
 import { Link } from '../infrastructure/acp/link.js'
 import type { LocalCapabilities } from '../infrastructure/acp/local-tools.js'
 import type { TerminalProvider } from '../infrastructure/acp/terminal-login.js'
@@ -16,6 +17,7 @@ export class AgentService {
     private db: Storage,
     private terminals?: TerminalProvider,
     private history?: HistoryFactory,
+    private logger?: Logger,
   ) {}
   setIdleReleaseMinutes(minutes: number) {
     if (minutes === this.idleReleaseMinutes) return
@@ -41,6 +43,7 @@ export class AgentService {
         },
         this.terminals,
         this.history,
+        this.logger,
       )
       l.tools.nativeCapabilities = this.nativeCapabilities
       l.idle.setMinutes(this.idleReleaseMinutes)

@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { createLogger, type Logger } from '@acp-switch/log'
 import { Storage } from '../infrastructure/storage/index.js'
 import { discover, addPreset } from '../infrastructure/discovery.js'
 import { AgentService } from './agent-service.js'
@@ -35,6 +37,7 @@ export type ServiceMethod =
   | 'editAgent'
 export class Service {
   readonly db: Storage
+  readonly logger: Logger
   private readonly agents: AgentService
   private readonly turns: TurnManager
   private readonly sessions: SessionService
@@ -54,11 +57,13 @@ export class Service {
     dir: string,
     terminals?: TerminalProvider,
     history?: HistoryFactory,
+    logger: Logger = createLogger({ file: join(dir, 'diagnostics.log') }),
   ) {
     this.db = new Storage(dir)
-    this.agents = new AgentService(this.db, terminals, history)
+    this.logger = logger
+    this.agents = new AgentService(this.db, terminals, history, logger)
     this.link = this.agents.link.bind(this.agents)
-    this.turns = new TurnManager(this.db, this.link)
+    this.turns = new TurnManager(this.db, this.link, logger)
     this.sessions = new SessionService(this.db, this.agents, this.turns)
     this.prompt = this.turns.prompt.bind(this.turns)
     this.cancel = this.turns.cancel.bind(this.turns)

@@ -7,7 +7,7 @@ import type { FileItem } from '../src/shared/events.js'
 import type { Channel, State, UiContext } from '../src/ui/types.js'
 import { fakeHost, fixture } from './fixture.js'
 
-test('both adapter paths use only selected links for the exact DSH route', async (t) => {
+test('both adapter paths use only connected selected links and omit unknown modalities', async (t) => {
   const { s, a, row, cwd } = await fixture(t)
   const bridge = new NativeBridge(
     fakeHost({ llm: { registerAdapter() {} }, on() {} }),
@@ -15,22 +15,21 @@ test('both adapter paths use only selected links for the exact DSH route', async
   )
   const adapter = new Adapter(bridge)
   const check = async (
-    image: boolean,
+    expected: readonly ('text' | 'image')[] | undefined,
     provider = 'acp-switch',
     id = 'ACP · Fixture',
   ) => {
-    const expected = image ? ['text', 'image'] : ['text']
     const resolved = await adapter.resolveModel(provider, id)
     const prepared = await adapter.prepareCall(provider, id)
     assert.deepEqual(resolved.inputModalities, expected)
     assert.deepEqual(prepared.model.inputModalities, expected)
   }
-  await check(false)
+  await check(undefined)
   s.db.bind('one', row, null)
-  await check(true)
-  await check(false, 'other')
-  await check(false, 'acp-switch', a.id)
-  await check(false, 'acp-switch', 'ACP · Other')
+  await check(['text', 'image'])
+  await check(undefined, 'other')
+  await check(undefined, 'acp-switch', a.id)
+  await check(undefined, 'acp-switch', 'ACP · Other')
 
   const other = await s.call('add', {
     name: a.name,
@@ -39,14 +38,57 @@ test('both adapter paths use only selected links for the exact DSH route', async
   })
   const second = await s.call('new', { agent: other.id, cwd })
   s.link(other.id, cwd).caps.promptCapabilities = { audio: true }
-  await check(true)
+  await check(['text', 'image'])
   s.db.bind('two', second, null)
-  await check(false)
+  await check(['text'])
+  // A closed/idle link in another session must not poison an active image-capable route.
+  s.link(other.id, cwd).close()
+  await check(['text', 'image'])
   s.db.unbind('two')
-  await check(true)
+  await check(['text', 'image'])
+  // When all links are closed/standby, omit inputModalities rather than falsely claiming text-only.
   s.link(a.id, cwd).close()
-  await check(false)
+  await check(undefined)
   assert.equal(s.link(a.id, cwd, false), undefined)
+})
+
+test('bind updates selected route before model.select queries inputModalities', async (t) => {
+  const { s, a, cwd } = await fixture(t)
+  let adapter: Adapter
+  const pending: Promise<readonly ('text' | 'image')[] | undefined>[] = []
+  const session = 'one'
+  const owner = {
+    id: session,
+    session: { deriveMessages: () => [] },
+    status: 'idle' as const,
+    inbox: { nextStep: [], nextTurn: [] },
+    model: {
+      current: () => ({ provider: 'native', model: 'default' }),
+      select(selection: { provider: string; model: string }) {
+        pending.push(
+          adapter
+            .resolveModel(selection.provider, selection.model)
+            .then((info) => info.inputModalities),
+        )
+      },
+    },
+  }
+  const bridge = new NativeBridge(
+    fakeHost({
+      agents: new Map([[session, owner]]),
+      sessionController: {
+        resolveAgent: async () => ({ agent: owner }),
+        prompt: async () => undefined,
+      },
+      workingDirectory: { host: () => null, get: () => cwd },
+      llm: { registerAdapter() {} },
+      on() {},
+    }),
+    s,
+  )
+  adapter = new Adapter(bridge)
+  await bridge.bind({ session, agent: a.id, fresh: true })
+  assert.deepEqual(await Promise.all(pending), [['text', 'image']])
 })
 
 async function fileSource(bus: Channel) {
