@@ -203,6 +203,7 @@ jobs:
         with:
           name: core-package
           path: |
+            package.json
             packages/core/package.json
             acp-handoff-*.tgz
           if-no-files-found: error
